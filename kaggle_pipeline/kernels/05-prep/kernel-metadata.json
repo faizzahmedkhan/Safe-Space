@@ -1,0 +1,23 @@
+{
+ "id": "faizzahmedkhan/safespace-05-prep",
+ "title": "safespace-05-prep",
+ "code_file": "run.py",
+ "language": "python",
+ "kernel_type": "script",
+ "is_private": true,
+ "enable_gpu": false,
+ "enable_internet": true,
+ "dataset_sources": [
+  "faizzahmedkhan/safespace-code"
+ ],
+ "kernel_sources": [
+  "faizzahmedkhan/safespace-02-ingest-scvd",
+  "faizzahmedkhan/safespace-02-ingest-rwf",
+  "faizzahmedkhan/safespace-02-ingest-ubi",
+  "faizzahmedkhan/safespace-02-ingest-xd",
+  "faizzahmedkhan/safespace-02-ingest-crowd",
+  "faizzahmedkhan/safespace-02-ingest-vscrowd",
+  "faizzahmedkhan/safespace-02-ingest-web"
+ ],
+ "competition_sources": []
+}

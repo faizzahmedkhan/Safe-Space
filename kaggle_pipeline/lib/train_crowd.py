@@ -26,8 +26,11 @@ import torchvision.models.video as video_models
 from balance import sample_weights
 from inference_core import build_model
 
+IN = "/kaggle/input"
 WORK = "/kaggle/working"
 LOCAL = "/tmp/prep"
+CUDA = torch.cuda.is_available()
+NUM_WORKERS = 4
 BINS = ["S", "M", "C", "D"]
 
 DEFAULTS = dict(
@@ -42,7 +45,7 @@ DEFAULTS = dict(
 
 # ------------------------------------------------------------------ data
 def load_index():
-    path = glob.glob("/kaggle/input/**/prep_index.csv", recursive=True)[0]
+    path = glob.glob(IN + "/**/prep_index.csv", recursive=True)[0]
     rows = list(csv.DictReader(open(path)))
     os.makedirs(LOCAL, exist_ok=True)
     for name in sorted({r["shard"] for r in rows}):
@@ -91,11 +94,11 @@ class Clips(Dataset):
 def score(model, rows, cfg, device, bs=24):
     """Clip score = max dangerous probability over 3 windows."""
     model.eval()
-    loader = DataLoader(Clips(rows, False, cfg), batch_size=bs, num_workers=4)
+    loader = DataLoader(Clips(rows, False, cfg), batch_size=bs, num_workers=NUM_WORKERS)
     out = []
     for x, _ in loader:
         b = x.shape[0]
-        with torch.autocast("cuda"):
+        with torch.autocast("cuda", enabled=CUDA):
             logits = model(x.flatten(0, 1).to(device))
         p = F.softmax(logits.float(), 1)[:, 1].view(b, 3)
         out += p.max(1).values.cpu().tolist()
@@ -186,7 +189,7 @@ def main(**overrides):
     random.seed(cfg["seed"])
     np.random.seed(cfg["seed"])
     torch.manual_seed(cfg["seed"])
-    device = torch.device("cuda")
+    device = torch.device("cuda" if CUDA else "cpu")
     rows = load_index()
     if cfg["limit"]:
         rows = rows[:: max(1, len(rows) // cfg["limit"])]
@@ -196,7 +199,7 @@ def main(**overrides):
     train_rows, val_rows = split["train"], split["val"]
     print({k: len(v) for k, v in split.items()}, flush=True)
 
-    v3_path = glob.glob("/kaggle/input/**/safespace_bullying_model_v3_weaponized.pth", recursive=True)[0]
+    v3_path = glob.glob(IN + "/**/safespace_bullying_model_v3_weaponized.pth", recursive=True)[0]
     v3_state = torch.load(v3_path, map_location="cpu", weights_only=True)
     model = build_model()
     if cfg["init"] == "v3":
@@ -215,12 +218,12 @@ def main(**overrides):
     opt = torch.optim.AdamW([{"params": m.parameters(), "lr": lr} for m, lr in groups],
                             weight_decay=cfg["weight_decay"])
     sch = torch.optim.lr_scheduler.CosineAnnealingLR(opt, cfg["epochs"])
-    scaler = torch.amp.GradScaler("cuda")
+    scaler = torch.amp.GradScaler("cuda", enabled=CUDA)
     w = sample_weights(train_rows, cfg)
     sampler = WeightedRandomSampler(torch.tensor(w), len(train_rows), replacement=True,
                                     generator=torch.Generator().manual_seed(cfg["seed"]))
     loader = DataLoader(Clips(train_rows, True, cfg), batch_size=cfg["batch_size"], sampler=sampler,
-                        num_workers=4, pin_memory=True, drop_last=True)
+                        num_workers=NUM_WORKERS, pin_memory=True, drop_last=True)
     share = Counter()
     for r, wi in zip(train_rows, w):
         share[(r["label"], r["density_bin"])] += wi
@@ -236,7 +239,7 @@ def main(**overrides):
         for x, y in loader:
             x, y = x.to(device, non_blocking=True), y.to(device)
             opt.zero_grad()
-            with torch.autocast("cuda"):
+            with torch.autocast("cuda", enabled=CUDA):
                 out = model(x)
                 loss = F.cross_entropy(out, y)
             scaler.scale(loss).backward()
