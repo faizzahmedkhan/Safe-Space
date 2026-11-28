@@ -22,7 +22,7 @@ if __name__ == "__main__":
                          idx=i, n_frames=48 if i % 5 else 17))
     with open(t.IN + "/prep_index.csv", "w") as f:
         w = csv.DictWriter(f, fieldnames=rows[0].keys()); w.writeheader(); w.writerows(rows)
-    t.main(run_id="smoke", epochs=1, batch_size=4, init="v3", crop=0.7)
+    t.main(run_id="smoke", epochs=1, batch_size=4, init="v3", crop=0.7, freeze_block0=True)
     print(sorted(os.listdir(t.WORK)))
     m, info = __import__("inference_core").load_model(t.WORK + "/model.pth")
     print("loads in app:", info["thresholds"]["alert_threshold"], info["thresholds"]["spike_threshold"])

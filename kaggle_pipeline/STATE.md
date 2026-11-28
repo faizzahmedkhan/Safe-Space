@@ -7,10 +7,10 @@ Kaggle CLI: `~/.local/kaggle-env/bin/kaggle` (user faizzahmedkhan). Push GPU ker
 - [x] A setup, B (merged into D), C ingest (7,522 clips, all sources ok; FDST only 2 seqs)
 - [x] D index v3 (tiled counting) -> out/index/   [x] E split.py -> out/manifest_final.csv (7,447 kept, probe AUC 0.59, leak check passed; label_overrides.csv 34 XD drops)
 - [x] F prep 15 shards in kernel safespace-05-prep output
-- [ ] G training: R1 done (out/r1); R2 (crop) and R3 (v3 init) running   - [ ] H local verify  - [ ] I report
+- [ ] G training: R1 done (out/r1); R2 rejected, R3 (v3 init) best; R4 rejected, R5 ~ R3; R6 (R3 seed 43) and R7 (freeze_block0) running   - [ ] H local verify  - [ ] I report
 
 ## GPU hours used (budget 25 h; `kaggle quota`)
-1.13 h after R1
+2.33 h after R5
 
 ## Deviations from plan
 - SCVD: ingest `SCVD_converted` only (sec_split = 1 s chunks of the same videos).
@@ -28,5 +28,5 @@ Kaggle CLI: `~/.local/kaggle-env/bin/kaggle` (user faizzahmedkhan). Push GPU ker
 -
 
 ## Next action
-When R2/R3 finish: download to out/r2, out/r3; compare best val score with R1 (0.602); apply decision table
-(one change per run, build on the best config); log in EXPERIMENTS.md.
+When R6/R7 finish: `python3 compare.py r3 r5 r6 r7`. At most ONE more run (R8, e.g. seed repeat of a new winner).
+Then pick final by selection score, Phase H (local verification), Phase I (report).

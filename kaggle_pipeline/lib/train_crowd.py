@@ -40,6 +40,7 @@ DEFAULTS = dict(
     source_cap={},        # e.g. {"SCVD": 0.35}: max share of sampled clips
     danger_share=0.5,     # sampled share of dangerous clips inside every density bin
     hflip=0.5, jitter=0.2, limit=None,
+    freeze_block0=False,  # also freeze layer4[0]: only layer4[1] and fc train
     crop=0.0,             # >0: train-time random crop, side scale drawn from [crop, 1]
 )
 
@@ -216,7 +217,8 @@ def main(**overrides):
     model.to(device)
     for p in model.parameters():
         p.requires_grad = False
-    groups = [(model.layer4, cfg["lr_layer4"]), (model.fc, cfg["lr_fc"]), (model.layer3, cfg["lr_layer3"])]
+    l4 = model.layer4[1] if cfg["freeze_block0"] else model.layer4
+    groups = [(l4, cfg["lr_layer4"]), (model.fc, cfg["lr_fc"]), (model.layer3, cfg["lr_layer3"])]
     groups = [(m, lr) for m, lr in groups if lr > 0]
     for m, _ in groups:
         for p in m.parameters():
@@ -241,6 +243,8 @@ def main(**overrides):
         for m in [model.stem, model.layer1, model.layer2, model.layer3, model.layer4]:
             if not any(p.requires_grad for p in m.parameters()):
                 m.eval()
+        if cfg["freeze_block0"]:
+            model.layer4[0].eval()  # keep its batch-norm statistics fixed too
         loss_sum = correct = total = 0
         for x, y in loader:
             x, y = x.to(device, non_blocking=True), y.to(device)
