@@ -63,6 +63,21 @@ if __name__ == "__main__":
     cmd, args = sys.argv[1], sys.argv[2:]
     if cmd == "sync":
         sync(args[0])
+    elif cmd in ("index", "prep"):
+        limit = int(args[0]) if args else None
+        ingest = [f"02-ingest-{g}" for g in INGEST_SOURCES]
+        if cmd == "index":
+            body = ('import subprocess\nsubprocess.run("pip install -q ultralytics", shell=True, check=True)\n'
+                    f"import index\nindex.main(limit={limit})\n")
+            print(write_kernel("03-index", body, gpu=True, kernels=ingest))
+        else:
+            print(write_kernel("05-prep", f"import prep\nprep.main(limit={limit})\n", kernels=ingest))
+    elif cmd == "train":
+        # python make_kernels.py train R1 '{"epochs": 12}'
+        run_id = args[0]
+        cfg = json.loads(args[1]) if len(args) > 1 else {}
+        body = f"import train_crowd\ntrain_crowd.main(**{dict(cfg, run_id=run_id)!r})\n"
+        print(write_kernel(f"06-train-{run_id.lower()}", body, gpu=True, kernels=["05-prep"]))
     elif cmd == "ingest":
         limit = None
         if args and args[0] == "--limit":

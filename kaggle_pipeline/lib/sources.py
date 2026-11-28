@@ -93,13 +93,13 @@ def ubi():
         edges = np.flatnonzero(np.diff(np.concatenate([[0], flags, [0]])))
         segs = [(a / fps, b / fps) for a, b in zip(edges[::2], edges[1::2]) if b - a >= fps]
         if segs:
-            out.append(task("UBI", p, "dangerous", "fight", stem(p), stem(p), 4, segments=segs,
+            out.append(task("UBI", p, "dangerous", "fight", stem(p), stem(p), 3, segments=segs,
                             license="UBI-Fights research"))
     NOTES.append(f"UBI fight videos without annotation: {missing}")
     return out
 
 
-def xd(n_normal=550, seed=42):
+def xd(n_normal=450, seed=42):
     """YouTube-sourced (v=...) XD videos only; films and games are excluded."""
     url = "https://roc-ng.github.io/XD-Violence/images/annotations.txt"
     text = urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=120).read().decode()
@@ -134,7 +134,7 @@ def xd(n_normal=550, seed=42):
                 fps = cap.get(cv2.CAP_PROP_FPS) or 24.0
                 cap.release()
                 orig = "Riot" if "B4" in labels else "Fighting"
-                out.append(task("XD", p, "dangerous", orig, f"{split}_{name}", yt, 5,
+                out.append(task("XD", p, "dangerous", orig, f"{split}_{name}", yt, 4,
                                 segments=[(a / fps, b / fps) for a, b in frames],
                                 camera_type="web", license="XD-Violence research"))
     NOTES.append(f"XD: {len(normals)} YouTube normals available, sampled {min(n_normal, len(normals))}; "
@@ -284,12 +284,12 @@ def vscrowd(max_videos=634):
         jpgs = sorted(f for f in files if f.lower().endswith((".jpg", ".png", ".jpeg")))
         if len(jpgs) >= 17:
             name = os.path.relpath(dp, root).replace("/", "_")
-            out.append(dict(task("VSCrowd", None, "normal", "crowd", name, name, 2, license="MIT"),
+            out.append(dict(task("VSCrowd", None, "normal", "crowd", name, name, 1, license="MIT"),
                             frames=[os.path.join(dp, f) for f in jpgs], src_fps=25.0))
         for f in files:
             if f.lower().endswith((".mp4", ".avi", ".mov")):
                 name = stem(f)
-                out.append(task("VSCrowd", os.path.join(dp, f), "normal", "crowd", name, name, 2, license="MIT"))
+                out.append(task("VSCrowd", os.path.join(dp, f), "normal", "crowd", name, name, 1, license="MIT"))
     NOTES.append(f"VSCrowd: {len(out)} videos/sequences")
     return sorted(out, key=lambda t: t["video_id"])[:max_videos]
 

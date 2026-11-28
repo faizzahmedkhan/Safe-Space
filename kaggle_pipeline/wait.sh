@@ -15,3 +15,4 @@ while [ -n "$pending" ]; do
   pending=$next
   [ -n "$pending" ] && sleep 90
 done
+exit 0

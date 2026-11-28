@@ -99,6 +99,7 @@ def near_pairs(bits, valid, thresh):
 
 
 def main(limit=None):
+    import torch
     from ultralytics import YOLO
 
     rows = []
@@ -137,7 +138,9 @@ def main(limit=None):
 
     def detect(batch):
         imgs = [f for _, six in batch for f in six]
-        res = model.predict(imgs, imgsz=640, conf=0.25, classes=[0], device=0, half=True, verbose=False, max_det=500)
+        gpu = torch.cuda.is_available()
+        res = model.predict(imgs, imgsz=640, conf=0.25, classes=[0], device=0 if gpu else "cpu", half=gpu,
+                            verbose=False, max_det=500)
         for k, (i, six) in enumerate(batch):
             counts = [len(res[k * 6 + j].boxes) for j in range(6)]
             rows[i]["person_count_median"] = int(round(float(np.median(counts))))
