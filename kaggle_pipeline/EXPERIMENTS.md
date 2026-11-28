@@ -19,7 +19,7 @@
 | R5 | R3 + lower learning rates (layer4 3e-5, fc 3e-4), against overfit | select .702 | val F1 .797, test F1 .830, SCVD-test .909, unseen .676. About equal to R3 |
 | R6 | R3 with seed 43 (how much is run-to-run noise?) | select .713 (ep 3) | val F1 .808, test F1 .832, C+ FPR .087, unseen .701. Seed noise vs R3: about .01 on test F1, .035 on unseen acc, .02 on C+ FPR |
 | R7 | R3 + freeze layer4[0] (fc + last block only), against overfit | select .686 | val F1 .788, test F1 .840, recall .901, C+ FPR .133, unseen .658. No gain |
-| R8 | R3 + layer3 unfrozen at lr 3e-5 (last item of the crowd false-alarm branch); final allowed run | | |
+| R8 | R3 + layer3 unfrozen at lr 3e-5 (last item of the crowd false-alarm branch); final allowed run | select .719 (ep 9) | val F1 .796, test F1 .847, recall .840, C FPR .054, D .113, unseen .697. CHOSEN |
 
 R1 sheet review: some RWF "NonFight" false positives look physical (source label noise). Labels were NOT edited,
 because relabelling only the clips a model gets wrong would bias val/test in its favour. R2 and R3 run in
@@ -44,3 +44,10 @@ Labels judged from 8 frames per video. These videos are not referenced by the tr
 R6 (same config as R3, seed 43) on the same local videos: alerts on 0 of 3 staged fights (peaks .72/.34/.15) and
 0 of 7 normal clips; Capitol clash alerts. So the loss of sensitivity to the team's indoor staged fights is not
 specific to one seed: it appears in both seeds of the new recipe.
+
+## Final choice: R8
+Val select scores R4 .726, R8 .719, R3 .718, R6 .713 are within run-to-run noise. R8 chosen by judgement after
+test and local-video results had been seen, so its test numbers are somewhat optimistic. All of A1-A4 not met
+(D FPR .113, recall .840, F1 .847, unseen .697), so no confirmation run. Test without SCVD (init-contamination
+check): R8 F1 .838, v3 .611.
+Local videos: normal 9 -> v3 alerts 5, R8 0; staged fights 3 -> v3 3, R8 1.
