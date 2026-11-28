@@ -10,7 +10,7 @@ Kaggle CLI: `~/.local/kaggle-env/bin/kaggle` (user faizzahmedkhan). Push GPU ker
 - [ ] G training: R1 done (out/r1); R2 rejected, R3 (v3 init) best; R4 rejected, R5 ~ R3; R6 (R3 seed 43) and R7 (freeze_block0) running   - [ ] H local verify  - [ ] I report
 
 ## GPU hours used (budget 25 h; `kaggle quota`)
-2.33 h after R5
+2.91 h after R7
 
 ## Deviations from plan
 - SCVD: ingest `SCVD_converted` only (sec_split = 1 s chunks of the same videos).
@@ -28,5 +28,6 @@ Kaggle CLI: `~/.local/kaggle-env/bin/kaggle` (user faizzahmedkhan). Push GPU ker
 -
 
 ## Next action
-When R6/R7 finish: `python3 compare.py r3 r5 r6 r7`. At most ONE more run (R8, e.g. seed repeat of a new winner).
-Then pick final by selection score, Phase H (local verification), Phase I (report).
+R8 (last run) pushed. Done already: R1-R7, local A/B v3 vs R3. When R8 finishes: compare.py r3 r4 r6 r8, pick
+final by validation data only, copy to repo root, Phase H (A/B + pytest), Phase I report.
+If R8 stays QUEUED > 2 h, finish without it.

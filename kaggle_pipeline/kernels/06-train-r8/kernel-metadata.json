@@ -1,0 +1,17 @@
+{
+ "id": "faizzahmedkhan/safespace-06-train-r8",
+ "title": "safespace-06-train-r8",
+ "code_file": "run.py",
+ "language": "python",
+ "kernel_type": "script",
+ "is_private": true,
+ "enable_gpu": true,
+ "enable_internet": true,
+ "dataset_sources": [
+  "faizzahmedkhan/safespace-code"
+ ],
+ "kernel_sources": [
+  "faizzahmedkhan/safespace-05-prep"
+ ],
+ "competition_sources": []
+}
