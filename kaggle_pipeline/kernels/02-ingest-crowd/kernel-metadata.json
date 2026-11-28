@@ -1,0 +1,18 @@
+{
+ "id": "faizzahmedkhan/safespace-02-ingest-crowd",
+ "title": "safespace-02-ingest-crowd",
+ "code_file": "run.py",
+ "language": "python",
+ "kernel_type": "script",
+ "is_private": true,
+ "enable_gpu": false,
+ "enable_internet": true,
+ "dataset_sources": [
+  "faizzahmedkhan/safespace-code",
+  "hoangxuanviet/crohd-head-tracking-21",
+  "nikanvasei/shanghaitech-campus-dataset",
+  "rohanmallick/kinetics-train-5per"
+ ],
+ "kernel_sources": [],
+ "competition_sources": []
+}

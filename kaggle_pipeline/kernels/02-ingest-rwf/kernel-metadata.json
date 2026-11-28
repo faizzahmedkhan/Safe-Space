@@ -1,0 +1,16 @@
+{
+ "id": "faizzahmedkhan/safespace-02-ingest-rwf",
+ "title": "safespace-02-ingest-rwf",
+ "code_file": "run.py",
+ "language": "python",
+ "kernel_type": "script",
+ "is_private": true,
+ "enable_gpu": false,
+ "enable_internet": true,
+ "dataset_sources": [
+  "faizzahmedkhan/safespace-code",
+  "daniazehra/rwf-2000"
+ ],
+ "kernel_sources": [],
+ "competition_sources": []
+}

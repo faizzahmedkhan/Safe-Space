@@ -1,0 +1,5 @@
+{"id": "faizzahmedkhan/safespace-00-check", "title": "safespace-00-check", "code_file": "run.py",
+ "language": "python", "kernel_type": "script", "is_private": true,
+ "enable_gpu": true, "enable_internet": true,
+ "dataset_sources": ["faizzahmedkhan/safespace-code", "toluwaniaremu/smartcity-cctv-violence-detection-dataset-scvd"],
+ "kernel_sources": [], "competition_sources": []}

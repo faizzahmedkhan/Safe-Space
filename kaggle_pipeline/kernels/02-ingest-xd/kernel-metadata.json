@@ -1,0 +1,16 @@
+{
+ "id": "faizzahmedkhan/safespace-02-ingest-xd",
+ "title": "safespace-02-ingest-xd",
+ "code_file": "run.py",
+ "language": "python",
+ "kernel_type": "script",
+ "is_private": true,
+ "enable_gpu": false,
+ "enable_internet": true,
+ "dataset_sources": [
+  "faizzahmedkhan/safespace-code",
+  "bypktt/xd-violence"
+ ],
+ "kernel_sources": [],
+ "competition_sources": []
+}
