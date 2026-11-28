@@ -4,16 +4,13 @@ Plan: `~/.claude-personal/plans/lazy-wiggling-frost-of-50e7c72e-9b93-41f1-85b3-e
 Kaggle CLI: `~/.local/kaggle-env/bin/kaggle` (user faizzahmedkhan). Push GPU kernels with `--accelerator NvidiaTeslaT4`.
 
 ## Progress
-- [x] A1 permission rules added
-- [x] A2 branch `feature/crowd-dataset`, folders
-- [x] A3 private dataset `faizzahmedkhan/safespace-code` v1 (code + v3 weights)
-- [x] A4 `00-check` OK (T4x2, internet, model loads); `00-explore` mapped layouts
-- [x] C smoke ingest OK for scvd/rwf/ubi/xd/crowd
-- [ ] C full ingest running: scvd, rwf, ubi, vscrowd, web pushed; xd + crowd queued by background wait (5 CPU session limit)
-- [ ] D index (+ SCVD shortcut probe)  - [ ] E split (local `split.py`)  - [ ] F prep  - [ ] G train  - [ ] H local  - [ ] I report
+- [x] A setup, B (merged into D), C ingest (7,522 clips, all sources ok; FDST only 2 seqs)
+- [x] D index v3 (tiled counting) -> out/index/   [x] E split.py -> out/manifest_final.csv (7,447 kept, probe AUC 0.59, leak check passed; label_overrides.csv 34 XD drops)
+- [x] F prep 15 shards in kernel safespace-05-prep output
+- [ ] G training: R1 pushed (kernels/06-train-r1)   - [ ] H local verify  - [ ] I report
 
 ## GPU hours used (budget 25 h; `kaggle quota`)
-0.00 h (check kernel ran seconds)
+0.83 h before R1
 
 ## Deviations from plan
 - SCVD: ingest `SCVD_converted` only (sec_split = 1 s chunks of the same videos).
@@ -31,4 +28,5 @@ Kaggle CLI: `~/.local/kaggle-env/bin/kaggle` (user faizzahmedkhan). Push GPU ker
 -
 
 ## Next action
-When ingest finishes: check each report (klog.py), then write/push `03-index` (GPU, `--accelerator NvidiaTeslaT4`).
+When R1 finishes: download outputs to out/r1 (`kaggle kernels output faizzahmedkhan/safespace-06-train-r1 -p out/r1 -o`),
+read metrics_table.md and FP/FN sheets, apply the plan's decision table (one change per run), log in EXPERIMENTS.md.
