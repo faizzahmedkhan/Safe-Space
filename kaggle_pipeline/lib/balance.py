@@ -8,6 +8,10 @@ import numpy as np
 def sample_weights(rows, cfg):
     """Every density bin gets mass ~ sqrt(size), split danger_share / rest, so the
     crowd level on its own carries no information about the label."""
+    # Too few dangerous clips above 40 people to balance D alone: C and D are
+    # balanced together ("C+"), so a dense scene never implies "safe".
+    if cfg.get("merge_cd", True):
+        rows = [dict(r, density_bin="C") if r["density_bin"] == "D" else r for r in rows]
     cells = Counter((r["label"], r["density_bin"]) for r in rows)
     bins = Counter(r["density_bin"] for r in rows)
     scenes = Counter((r["label"], r["density_bin"], r["scene_id"]) for r in rows)

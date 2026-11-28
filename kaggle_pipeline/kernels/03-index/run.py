@@ -4,4 +4,4 @@ sys.path.insert(0, code)
 import subprocess
 subprocess.run("pip install -q ultralytics", shell=True, check=True)
 import index
-index.main(limit=8)
+index.main(limit=None)

@@ -136,8 +136,8 @@ def metrics(rows, p, t):
 
 def per_bin(rows, p, t):
     out = {}
-    for b in BINS:
-        m = np.array([r["density_bin"] == b for r in rows])
+    for b in BINS + ["C+"]:
+        m = np.array([r["density_bin"] in (("C", "D") if b == "C+" else (b,)) for r in rows])
         if m.any():
             out[b] = metrics([r for r, k in zip(rows, m) if k], p[m], t)
     return out
@@ -314,15 +314,15 @@ def main(**overrides):
         return "-" if v is None else f"{v:.3f}"
 
     lines = [f"# {cfg['run_id']}  best epoch {best_epoch}  threshold {thr} ({how})", "",
-             "| set | model | thr | n | macro-F1 | recall | FPR | FPR S/M/C/D | recall S/M/C/D |",
+             "| set | model | thr | n | macro-F1 | recall | FPR | FPR S/M/C/D/C+ | recall S/M/C/D/C+ |",
              "|---|---|---|---|---|---|---|---|---|"]
     for name, e in result["sets"].items():
         for tag, key in (("new", "chosen"), ("v3", "own_threshold"), ("v3", "app_0.67")):
             o, bins = e[tag][key]["overall"], e[tag][key]["bins"]
             lines.append(f"| {name} | {tag} | {o['threshold']:.2f} | {o['n']} | {fmt(o.get('macro_f1'))} | "
                          f"{fmt(o.get('recall'))} | {fmt(o.get('fpr'))} | "
-                         f"{' / '.join(fmt(bins.get(b, {}).get('fpr')) for b in BINS)} | "
-                         f"{' / '.join(fmt(bins.get(b, {}).get('recall')) for b in BINS)} |")
+                         f"{' / '.join(fmt(bins.get(b, {}).get('fpr')) for b in BINS + ['C+'])} | "
+                         f"{' / '.join(fmt(bins.get(b, {}).get('recall')) for b in BINS + ['C+'])} |")
     table = "\n".join(lines)
     open(os.path.join(WORK, "metrics_table.md"), "w").write(table)
     print(table)

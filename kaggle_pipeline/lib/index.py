@@ -136,13 +136,27 @@ def main(limit=None):
     thumbs = zipfile.ZipFile(os.path.join(WORK, "thumbs.zip"), "w", zipfile.ZIP_STORED)
     bad = []
 
-    def detect(batch):
-        imgs = [f for _, six in batch for f in six]
+    def run(imgs, size):
         gpu = torch.cuda.is_available()
-        res = model.predict(imgs, imgsz=640, conf=0.25, classes=[0], device=0 if gpu else "cpu", half=gpu,
-                            verbose=False, max_det=500)
+        out = []
+        for s in range(0, len(imgs), 32):
+            res = model.predict(imgs[s:s + 32], imgsz=size, conf=0.2, classes=[0], device=0 if gpu else "cpu",
+                                half=gpu, verbose=False, max_det=500)
+            out += [len(r.boxes) for r in res]
+        return out
+
+    def tiles(f):
+        h, w = f.shape[:2]
+        return [f[y:y + h // 2, x:x + w // 2] for y in (0, h - h // 2) for x in (0, w - w // 2)]
+
+    def detect(batch):
+        # Clips are 360p, where people in dense scenes are tiny: count on the whole
+        # frame AND on four upscaled quadrants, keep the larger.
+        imgs = [f for _, six in batch for f in six]
+        full = run(imgs, 960)
+        quad = run([t for f in imgs for t in tiles(f)], 960)
         for k, (i, six) in enumerate(batch):
-            counts = [len(res[k * 6 + j].boxes) for j in range(6)]
+            counts = [max(full[k * 6 + j], sum(quad[(k * 6 + j) * 4:(k * 6 + j) * 4 + 4])) for j in range(6)]
             rows[i]["person_count_median"] = int(round(float(np.median(counts))))
             rows[i]["person_count_max"] = int(max(counts))
             rows[i]["density_bin"] = density_bin(rows[i]["person_count_median"])
