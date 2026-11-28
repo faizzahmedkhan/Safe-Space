@@ -40,6 +40,7 @@ DEFAULTS = dict(
     source_cap={},        # e.g. {"SCVD": 0.35}: max share of sampled clips
     danger_share=0.5,     # sampled share of dangerous clips inside every density bin
     hflip=0.5, jitter=0.2, limit=None,
+    crop=0.0,             # >0: train-time random crop, side scale drawn from [crop, 1]
 )
 
 
@@ -79,6 +80,11 @@ class Clips(Dataset):
             x = torch.from_numpy(np.array(a[s:s + 16])).permute(3, 0, 1, 2).float() / 255.0
             if random.random() < self.cfg["hflip"]:
                 x = x.flip(-1)
+            if self.cfg.get("crop"):  # same crop for all 16 frames, resized back to 112
+                side = int(round(112 * random.uniform(self.cfg["crop"], 1.0)))
+                top, left = random.randint(0, 112 - side), random.randint(0, 112 - side)
+                x = F.interpolate(x[..., top:top + side, left:left + side], size=(112, 112),
+                                  mode="bilinear", align_corners=False)
             j = self.cfg["jitter"]
             if j:
                 c, b = 1 + random.uniform(-j, j), random.uniform(-j, j) / 2

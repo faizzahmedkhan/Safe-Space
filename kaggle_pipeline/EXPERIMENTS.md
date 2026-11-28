@@ -12,3 +12,10 @@
 ## Training runs
 | run | change | val score | notes |
 |---|---|---|---|
+| R1 | baseline recipe (Kinetics init, layer4+fc, 12 ep) | 0.602 (ep 9) | test F1 0.805, recall 0.783, FPR S/M/C/D .18/.22/.08/.16; v3 on same test at its best thr: F1 0.641, FPR .43/.47/.46/.63. Unseen acc below 0.70 target (Bus 0.61, ViolentFlows 0.73). Train acc 0.95 vs val F1 0.77 = overfit |
+| R2 | R1 + train-time random crop (side 0.7-1.0), against overfit | | |
+| R3 | R1 + init from v3 weights | | |
+
+R1 sheet review: some RWF "NonFight" false positives look physical (source label noise). Labels were NOT edited,
+because relabelling only the clips a model gets wrong would bias val/test in its favour. R2 and R3 run in
+parallel, each one change from R1.
