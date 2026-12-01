@@ -15,6 +15,10 @@ import {
 } from "recharts";
 import { apiFetch, getApiUrl, withKey } from "@/lib/api";
 import AppBar from "@/components/AppBar";
+import ModelPicker from "@/components/ModelPicker";
+import ModelView from "@/components/ModelView";
+import { useModels } from "@/components/useModels";
+import { runWindowUrl, windowTags, type ModelViewRun } from "@/lib/models";
 import styles from "./page.module.css";
 
 const CALIBRATION_TIMEOUT_MS = 30 * 60 * 1000;
@@ -38,7 +42,12 @@ type CalibrationResult = {
     smoothed_avg: number;
     triggered?: boolean;
     trigger_reason?: string;
+    suitable_for_model?: boolean;
+    global_motion?: boolean;
   }>;
+  model_version?: string;
+  alert_threshold?: number;
+  model_view?: ModelViewRun;
 };
 
 const formatTime = (seconds: number) => {
@@ -60,6 +69,20 @@ export default function CalibrationPage() {
   const [historyLen, setHistoryLen] = useState(4);
   const [padSeconds, setPadSeconds] = useState(2.0);
   const [mergeGapSeconds, setMergeGapSeconds] = useState(1.5);
+
+  const models = useModels();
+  const chosen = models.data?.models.find((m) => m.id === models.data?.active);
+  const chosenAlert = chosen?.alert_threshold;
+  const chosenSpike = chosen?.spike_threshold;
+  const chosenHistory = chosen?.history_len;
+
+  // Choosing a model loads that model's own thresholds into the sliders.
+  useEffect(() => {
+    if (chosenAlert === undefined || chosenSpike === undefined || chosenHistory === undefined) return;
+    setAlertThreshold(chosenAlert);
+    setSpikeThreshold(chosenSpike);
+    setHistoryLen(chosenHistory);
+  }, [chosen?.id, chosenAlert, chosenSpike, chosenHistory]);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -99,6 +122,7 @@ export default function CalibrationPage() {
         formData.append("youtube_url", youtubeUrl);
       }
       
+      if (models.data) formData.append("model", models.data.active);
       formData.append("target_fps", targetFps.toString());
       formData.append("spike_threshold", spikeThreshold.toString());
       formData.append("alert_threshold", alertThreshold.toString());
@@ -147,6 +171,14 @@ export default function CalibrationPage() {
             Run a recording through the model to tune the spike and sustained-alert thresholds.
           </p>
         </div>
+
+        <ModelPicker
+          data={models.data}
+          busy={models.busy}
+          disabled={loading}
+          error={models.error}
+          onSelect={(id) => void models.select(id)}
+        />
 
         <form className={styles.formCard} onSubmit={handleSubmit}>
           <div className={styles.tabs}>
@@ -254,7 +286,7 @@ export default function CalibrationPage() {
 
           {error && <div className={styles.error} role="alert">{error}</div>}
 
-          <button type="submit" className={`btn btn-primary ${styles.submitBtn}`} disabled={loading || (tab === "upload" && !file) || (tab === "youtube" && !youtubeUrl)}>
+          <button type="submit" className={`btn btn-primary ${styles.submitBtn}`} disabled={loading || models.busy || (tab === "upload" && !file) || (tab === "youtube" && !youtubeUrl)}>
             {loading ? "Processing Video..." : "Run Calibration"}
           </button>
         </form>
@@ -273,6 +305,27 @@ export default function CalibrationPage() {
 
         {result && (
           <div className={styles.resultsArea}>
+            {result.model_view && (
+              <div className={styles.formCard}>
+                <ModelView
+                  key={result.model_view.run_id}
+                  title={`What the model saw (${result.model_version ?? "model"})`}
+                  emptyMessage="No windows were scored."
+                  windows={result.per_sample_log.slice(0, result.model_view.count).map((s, i) => ({
+                    key: String(i),
+                    url: runWindowUrl(result.model_view!.run_id, i),
+                    title: `Window ${i + 1}, ending ${s.time_sec.toFixed(2)}s`,
+                    rawPct: s.raw_score * 100,
+                    smoothedPct: s.smoothed_avg * 100,
+                    threshold: Math.round((result.alert_threshold ?? alertThreshold) * 100),
+                    tags: windowTags({
+                      suitable: s.suitable_for_model,
+                      global_motion: s.global_motion,
+                    }),
+                  }))}
+                />
+              </div>
+            )}
             {/* Synchronized Uncut Video Player */}
             <div className={styles.uncutCard}>
               <div className={styles.uncutHeader}>

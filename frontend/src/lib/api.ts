@@ -262,20 +262,30 @@ export type AnalyzeResult = {
     raw_pct: number;
     smoothed_pct: number | null;
     above_threshold: boolean;
+    suitable_for_model?: boolean;
+    global_motion?: boolean;
   }>;
+  model_id?: string;
+  model_version?: string;
+  /** Frames of window i belong to samples[i]. */
+  model_view?: { run_id: string; count: number };
   saved_as?: string;
   evidence_file?: string;
 };
 
-export async function analyzeVideoFile(file: File): Promise<AnalyzeResult> {
+const modelQuery = (model?: string) => (model ? `?model=${cid(model)}` : "");
+
+export async function analyzeVideoFile(file: File, model?: string): Promise<AnalyzeResult> {
   const body = new FormData();
   body.append("file", file);
-  return (await apiFetch("/analyze/video", { method: "POST", body, timeoutMs: 300000 })).json();
+  const path = `/analyze/video${modelQuery(model)}`;
+  return (await apiFetch(path, { method: "POST", body, timeoutMs: 300000 })).json();
 }
 
-export async function analyzeEvidence(filename: string): Promise<AnalyzeResult> {
+export async function analyzeEvidence(filename: string, model?: string): Promise<AnalyzeResult> {
   const name = filename.split("/").pop() || filename;
-  return (await apiFetch(`/analyze/evidence/${cid(name)}`, { method: "POST", timeoutMs: 300000 })).json();
+  const path = `/analyze/evidence/${cid(name)}${modelQuery(model)}`;
+  return (await apiFetch(path, { method: "POST", timeoutMs: 300000 })).json();
 }
 
 export async function labelEvidence(

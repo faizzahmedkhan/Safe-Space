@@ -837,6 +837,7 @@ class CameraStream:
         frames=sample["items"],
         t_end=sample["t_end"],
         suitable=sample["suitable"],
+        suitable_ratio=sample["suitable_ratio"],
         global_motion=sample["global_motion"],
         span_s=sample["span_s"],
       )

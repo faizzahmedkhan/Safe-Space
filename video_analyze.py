@@ -8,7 +8,7 @@ means "live mode would have raised an incident on this footage".
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 import torch
 
@@ -24,6 +24,7 @@ def analyze_video_file(
     max_seconds: float = 180.0,
     thresholds: Optional[Dict[str, Any]] = None,
     model_version: Optional[str] = None,
+    on_window: Optional[Callable] = None,
 ) -> Dict[str, Any]:
     res = analyze_windows(
         path,
@@ -33,6 +34,7 @@ def analyze_video_file(
         thresholds=thresholds,
         alert_threshold=alert_threshold,
         max_seconds=max_seconds,
+        on_window=on_window,
     )
     if not res["samples"]:
         raise RuntimeError(

@@ -27,8 +27,13 @@ import AddCameraDialog from "@/components/AddCameraDialog";
 import AlertFeed, { type Scope, type Tab, type Verdict } from "@/components/AlertFeed";
 import AppBar from "@/components/AppBar";
 import CameraWall from "@/components/CameraWall";
+import LiveModelView from "@/components/LiveModelView";
+import ModelPicker from "@/components/ModelPicker";
+import ModelView from "@/components/ModelView";
 import MonitorPanel from "@/components/MonitorPanel";
 import StatBand from "@/components/StatBand";
+import { useModels } from "@/components/useModels";
+import { runWindowUrl, windowTags } from "@/lib/models";
 import styles from "./page.module.css";
 
 const POLL_MS = 1000;
@@ -63,6 +68,7 @@ export default function DashboardPage() {
   const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({});
   const [addOpen, setAddOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const models = useModels();
 
   // Add camera form state
   const [newCameraId, setNewCameraId] = useState("");
@@ -293,10 +299,11 @@ export default function DashboardPage() {
   async function onReviewFile(file: File | null) {
     if (!file) return;
     setReviewError(null);
+    setReviewResult(null);
     setLabelMsg(null);
     setReviewBusy(true);
     try {
-      const result = await analyzeVideoFile(file);
+      const result = await analyzeVideoFile(file, models.data?.active);
       setReviewResult(result);
     } catch (err) {
       setReviewResult(null);
@@ -311,7 +318,7 @@ export default function DashboardPage() {
     setLabelMsg(null);
     setReviewBusy(true);
     try {
-      const result = await analyzeEvidence(evidenceFile);
+      const result = await analyzeEvidence(evidenceFile, models.data?.active);
       setReviewResult(result);
     } catch (err) {
       setReviewResult(null);
@@ -399,7 +406,7 @@ export default function DashboardPage() {
               <button
                 type="button"
                 className="btn"
-                disabled={reviewBusy || !backendOnline}
+                disabled={reviewBusy || models.busy || !backendOnline}
                 onClick={() => fileInputRef.current?.click()}
               >
                 <Upload aria-hidden="true" />
@@ -452,6 +459,14 @@ export default function DashboardPage() {
             </div>
           )}
 
+          <ModelPicker
+            data={models.data}
+            busy={models.busy}
+            disabled={!backendOnline || reviewBusy}
+            error={models.error}
+            onSelect={(id) => void models.select(id)}
+          />
+
           <StatBand
             online={onlineCount}
             total={cameras.length}
@@ -493,6 +508,16 @@ export default function DashboardPage() {
                 </div>
               )}
 
+              {selectedCamStatus && (
+                <div className={styles.panel}>
+                  <LiveModelView
+                    key={selectedCamStatus.camera_id}
+                    cameraId={selectedCamStatus.camera_id}
+                    threshold={selectedCamStatus.alert_threshold}
+                  />
+                </div>
+              )}
+
               {reviewVisible && (
                 <section className={styles.panel} aria-labelledby="review-heading">
                   <div className={styles.panelHead}>
@@ -520,6 +545,7 @@ export default function DashboardPage() {
                           ? "Would ALERT (model thinks this is violence)"
                           : "Would stay SAFE (model does not alert)"}
                       </p>
+                      <p className={`${styles.sub} mono`}>Model: {reviewResult.model_version}</p>
                       <p className={`${styles.sub} mono`}>
                         Peak smoothed {reviewResult.peak_smoothed_pct}% · Peak raw {reviewResult.peak_raw_pct}% ·
                         Threshold {reviewResult.alert_threshold_pct}% · {reviewResult.duration_sec}s analyzed
@@ -528,6 +554,28 @@ export default function DashboardPage() {
                     </div>
                   )}
                 </section>
+              )}
+
+              {reviewResult?.model_view && (
+                <div className={styles.panel}>
+                  <ModelView
+                    key={reviewResult.model_view.run_id}
+                    title="What the model saw (recording)"
+                    emptyMessage="No windows were scored."
+                    windows={reviewResult.samples.slice(0, reviewResult.model_view.count).map((s, i) => ({
+                      key: String(i),
+                      url: runWindowUrl(reviewResult.model_view!.run_id, i),
+                      title: `Window ${i + 1}, ending ${s.t_sec.toFixed(2)}s`,
+                      rawPct: s.raw_pct,
+                      smoothedPct: s.smoothed_pct,
+                      threshold: reviewResult.alert_threshold_pct,
+                      tags: windowTags({
+                        suitable: s.suitable_for_model,
+                        global_motion: s.global_motion,
+                      }),
+                    }))}
+                  />
+                </div>
               )}
             </div>
 

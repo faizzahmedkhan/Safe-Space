@@ -71,6 +71,8 @@ def default_thresholds() -> Dict[str, Any]:
         "min_incident_seconds": MIN_INCIDENT_SECONDS,
         "max_incident_seconds": MAX_INCIDENT_SECONDS,
         "spike_requires_confirmation": SPIKE_REQUIRES_CONFIRMATION,
+        # Share of a window's frames that must be well framed before it may open an alert.
+        "suitable_fraction": CLIP_FRACTION,
     }
 
 

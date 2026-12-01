@@ -20,7 +20,7 @@ import torch
 import yt_dlp
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from bridge_ctl import ensure_lan_bridge
@@ -32,11 +32,12 @@ from inference_core import (
     CLIP_LENGTH,
     INFERENCE_STRIDE,
     POST_ROLL_SECONDS,
-    load_model,
     make_tracker,
     preprocess_clip,
     predict_violence,
 )
+from model_registry import ModelEntry, ModelRegistry
+from model_view import LiveModelView, RunRecorder, run_window_path
 from retention import prune_dir, retention_budgets
 from validators import (
     is_clip_filename,
@@ -85,7 +86,7 @@ logger = logging.getLogger("safespace.app")
 # --- THRESHOLDS & TIMINGS ---
 # The canonical values live in inference_core / thresholds.py and may be
 # overridden per model by its JSON sidecar (see load_model).  Everything below
-# is read from THRESHOLDS after the model loads.
+# is read from the active model's thresholds (see MODELS below).
 MAX_ALERTS = 500
 MAX_LOGS = 200
 FRAME_STALE_MS = 2000
@@ -107,6 +108,7 @@ ALERTS_FILE = "alerts.json"
 CAMERAS_CONFIG_FILE = "cameras_config.json"
 EVIDENCE_DIR = "evidence"
 UPLOADS_DIR = "uploads"
+MODEL_VIEW_DIR = os.path.join(UPLOADS_DIR, "model_view")  # frames shown to the model
 DATA_SAFE = os.path.join("data", "safe")
 DATA_UNSAFE = os.path.join("data", "unsafe")
 
@@ -167,19 +169,22 @@ def _persist_alerts() -> None:
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 logger.info("Booting AI Core on: %s", device)
 
-# Model path: env SAFESPACE_MODEL, else first existing of v3 / smart_crop / base.
-# Thresholds: from <model>.json sidecar if present, else inference_core defaults.
-model, MODEL_INFO = load_model(device=device)
-MODEL_VERSION = MODEL_INFO["version"]
-THRESHOLDS = MODEL_INFO["thresholds"]
-ALERT_THRESHOLD = THRESHOLDS["alert_threshold"]
-SPIKE_THRESHOLD = THRESHOLDS["spike_threshold"]
-SCORE_HISTORY_LEN = int(THRESHOLDS["score_history_len"])
-add_log(
-    f"Model {MODEL_VERSION} loaded on {device} (alert>={ALERT_THRESHOLD}, spike>={SPIKE_THRESHOLD}"
-    + (", thresholds from sidecar)" if MODEL_INFO["thresholds_from_sidecar"] else ", default thresholds)"),
-    kind="system",
-)
+# Every selectable model (see model_registry) is loaded once.  The active one
+# scores the live cameras; env SAFESPACE_MODEL picks which is active at boot.
+# Thresholds come from each model's <model>.json sidecar if present.
+MODELS = ModelRegistry(device=device)
+
+
+def _log_active_model(entry: ModelEntry) -> None:
+    t = entry.thresholds
+    add_log(
+        f"Active model {entry.version} on {device} (alert>={t['alert_threshold']}, spike>={t['spike_threshold']}"
+        + (", thresholds from sidecar)" if entry.info["thresholds_from_sidecar"] else ", default thresholds)"),
+        kind="system",
+    )
+
+
+_log_active_model(MODELS.active)
 if not AUTH_ENABLED:
     add_log(
         "SAFESPACE_API_KEY is not set: API authentication is DISABLED. Anyone who can reach "
@@ -196,7 +201,7 @@ if os.path.exists(ALERTS_FILE):
         logger.error("Could not load past alerts: %s", e)
 
 os.makedirs(EVIDENCE_DIR, exist_ok=True)
-os.makedirs(UPLOADS_DIR, exist_ok=True)
+os.makedirs(MODEL_VIEW_DIR, exist_ok=True)
 os.makedirs(DATA_SAFE, exist_ok=True)
 os.makedirs(DATA_UNSAFE, exist_ok=True)
 
@@ -297,7 +302,7 @@ def _default_camera_config() -> dict:
 
 def _new_camera_slot(camera_id: str, label: str = "") -> dict:
     stream = CameraStream(src=None, target_fps=CAMERA_TARGET_FPS, show_preview=False, soft_fail=True)
-    tracker = make_tracker(THRESHOLDS)
+    tracker = make_tracker(MODELS.active.thresholds)
     stream.on_recording_finished = lambda path, ok, _cid=camera_id: _on_recording_finished(_cid, path, ok)
     return {
         "camera_id": camera_id,
@@ -307,6 +312,7 @@ def _new_camera_slot(camera_id: str, label: str = "") -> dict:
         # alias kept for status/preview code: IncidentTracker.history is the rolling score deque
         "score_history": tracker.history,
         "incident_alert": None,
+        "model_view": LiveModelView(),
         "generation": stream.get_generation(),
         "warmup_remaining": WARMUP_RESTART,
         "last_scored_t": None,
@@ -425,7 +431,7 @@ def _incident_open(camera_id: str, slot: dict, ev: dict, scene: dict) -> None:
         "n_triggers": ev["n_triggers"],
         "end_timestamp": None,
         "duration_sec": None,
-        "model_version": MODEL_VERSION,
+        "model_version": MODELS.active.version,
     }
     with alert_lock:
         alert_log.append(alert)
@@ -493,7 +499,9 @@ def _reset_slot_state(camera_id: str, slot: dict, reason: str, warmup: int) -> N
     """Camera generation changed (restart / frame gap / failure) or the camera
     was lost: forget score history, re-warm. An open incident is closed only on
     a restart or a lost camera; a brief gap keeps it open (see IncidentTracker.reset)."""
-    keep = reason not in ("restart", "camera_lost")
+    keep = reason not in ("restart", "camera_lost", "model_change")
+    if reason in ("restart", "disconnect"):
+        slot["model_view"].clear()  # never show another source's frames
     events = slot["tracker"].reset(time.monotonic(), reason=reason, keep_incident=keep)
     _apply_events(camera_id, slot, events, {})
     slot["warmup_remaining"] = warmup
@@ -530,7 +538,7 @@ def _update_coverage(camera_id: str, slot: dict) -> None:
 _watcher_state = {"last_cycle": None}
 
 
-def _run_inference_batch(batch: torch.Tensor) -> torch.Tensor:
+def _run_inference_batch(model: torch.nn.Module, batch: torch.Tensor) -> torch.Tensor:
     """Blocking model call (run via asyncio.to_thread).  Serialised with every
     other forward pass in the process by inference_core.FORWARD_LOCK."""
     return predict_violence(model, batch)
@@ -574,7 +582,10 @@ async def _watcher_cycle(stride_s: float) -> None:
         return
 
     batch = torch.stack(ready_tensors).to(device)  # (B, C, T, H, W)
-    probabilities = await asyncio.to_thread(_run_inference_batch, batch)
+    entry = MODELS.active
+    probabilities = await asyncio.to_thread(_run_inference_batch, entry.model, batch)
+    if MODELS.active is not entry:
+        return  # model switched while scoring; these scores belong to the old one
 
     for i, camera_id in enumerate(ready_ids):
         slot = cameras.get(camera_id)
@@ -589,13 +600,30 @@ async def _watcher_cycle(stride_s: float) -> None:
         slot["scored_ts"].append(t_end)
         _update_coverage(camera_id, slot)
 
+        window_meta = {
+            "time": datetime.now().strftime("%H:%M:%S"),
+            "raw_pct": round(current_prob * 100, 1),
+            "smoothed_pct": None,
+            "suitable": bool(snap["suitable"]),
+            "global_motion": bool(snap["global_motion"]),
+            "degraded": bool(snap["degraded"]),
+            "warmup": slot["warmup_remaining"] > 0,
+            "model_id": entry.id,
+        }
+
         if slot["warmup_remaining"] > 0:
+            slot["model_view"].add(snap["frames"], window_meta)
             slot["warmup_remaining"] -= 1
             logger.info(
                 "[WARMUP][%s] %d steps left. Raw %.1f%% (suppressed)",
                 camera_id, slot["warmup_remaining"], current_prob * 100,
             )
             continue
+
+        # Framing rule of the active choice (global-motion blocking is unaffected).
+        snap["suitable"] = snap["suitable_ratio"] >= entry.thresholds["suitable_fraction"]
+        snap["scene"] = {**snap["scene"], "suitable_for_model": snap["suitable"]}
+        window_meta["suitable"] = snap["suitable"]
 
         tracker = slot["tracker"]
         events = tracker.update(
@@ -606,6 +634,7 @@ async def _watcher_cycle(stride_s: float) -> None:
             global_motion=snap["global_motion"],
         )
         avg = tracker.average() or 0.0
+        slot["model_view"].add(snap["frames"], {**window_meta, "smoothed_pct": round(avg * 100, 1)})
         logger.info(
             "[%s] raw=%.1f%% avg=%.1f%% scene=%s suitable=%s global=%s degraded=%s incident=%s",
             camera_id, current_prob * 100, avg * 100, snap["scene"].get("method"),
@@ -986,7 +1015,7 @@ def _camera_status_payload(camera_id: str, slot: dict) -> dict:
         "latest_raw_pct": latest_raw,
         "smoothed_avg_pct": latest_avg,
         "score_warmup": f"{len(scores)}/{tracker.history.maxlen}",
-        "alert_threshold": ALERT_THRESHOLD * 100,
+        "alert_threshold": round(tracker.alert_threshold * 100, 1),
         "open_error": stream.open_error,
         "scene": stream.get_scene_meta(),
         # --- reliability fields (A1/A3/C5/C7/E3) ---
@@ -1007,9 +1036,85 @@ def read_root():
         "camera_count": len(cameras),
         "cameras_active": sum(1 for s in cameras.values() if s["stream"].is_active()),
         "watcher_last_cycle_age_ms": _watcher_age_ms(),
-        "model_version": MODEL_VERSION,
+        "model_version": MODELS.active.version,
         "auth_enabled": AUTH_ENABLED,
     }
+
+
+def _model_or_400(model_id: Optional[str]) -> ModelEntry:
+    try:
+        return MODELS.get(model_id)
+    except KeyError:
+        raise HTTPException(status_code=400, detail=f"Model '{model_id}' is not available.") from None
+
+
+class ModelSelectRequest(BaseModel):
+    id: str = Field(..., min_length=1, description="Model id from GET /models")
+
+
+@app.get("/models")
+def list_models():
+    return MODELS.describe()
+
+
+@app.post("/models/active")
+async def select_model(body: ModelSelectRequest):
+    # async on purpose: runs on the event loop, so it cannot interleave with a
+    # watcher cycle except while that cycle is waiting for the model (and the
+    # watcher then drops those scores).
+    entry = _model_or_400(body.id)
+    if entry is not MODELS.active:
+        for camera_id, slot in list(cameras.items()):
+            # Close open incidents and forget the old model's score history.
+            _reset_slot_state(camera_id, slot, "model_change", 0)
+        MODELS.set_active(entry.id)
+        for slot in list(cameras.values()):
+            slot["tracker"] = make_tracker(entry.thresholds)
+            slot["score_history"] = slot["tracker"].history
+        _log_active_model(entry)
+    return MODELS.describe()
+
+
+@app.get("/cameras/{camera_id}/model-view")
+def camera_model_view(camera_id: str, after: int = 0):
+    """Windows scored since `after`, oldest first (images are fetched separately)."""
+    return get_camera_or_404(camera_id)["model_view"].since(after)
+
+
+@app.get("/cameras/{camera_id}/model-view/{stream_id}/{seq}.png")
+def camera_model_view_image(camera_id: str, stream_id: str, seq: int):
+    png = get_camera_or_404(camera_id)["model_view"].png(stream_id, seq)
+    if png is None:
+        raise HTTPException(status_code=404, detail="That window is no longer available.")
+    return Response(content=png, media_type="image/png", headers={"Cache-Control": "private, max-age=600"})
+
+
+@app.get("/model-view/{run_id}/{index}.png")
+def run_model_view_image(run_id: str, index: int):
+    path = run_window_path(MODEL_VIEW_DIR, run_id, index)
+    if path is None:
+        raise HTTPException(status_code=404, detail="That window is no longer available.")
+    return FileResponse(path, media_type="image/png")
+
+
+def _analyze_recording(path: str, entry: ModelEntry) -> dict:
+    """Blocking: score a recording and keep every window the model saw."""
+    recorder = RunRecorder(MODEL_VIEW_DIR)
+    try:
+        result = analyze_video_file(
+            path,
+            entry.model,
+            device,
+            thresholds=entry.thresholds,
+            model_version=entry.version,
+            on_window=recorder.add,
+        )
+    except Exception:
+        recorder.discard()
+        raise
+    result["model_id"] = entry.id
+    result["model_view"] = {"run_id": recorder.run_id, "count": recorder.count}
+    return result
 
 
 @app.get("/cameras")
@@ -1214,12 +1319,13 @@ class LabelEvidenceRequest(BaseModel):
 
 
 @app.post("/analyze/video")
-async def analyze_uploaded_video(file: UploadFile = File(...)):
+async def analyze_uploaded_video(file: UploadFile = File(...), model: Optional[str] = None):
     """
     Upload a recorded clip and run it through the same pipeline as live mode
     (same preprocessing, 15 fps resampling, thresholds and incident rules).
     Use this to check whether an alert was wrong (false positive) or missed.
     """
+    entry = _model_or_400(model)
     name = os.path.basename(file.filename or "clip.mp4")
     if not is_video_filename(name):
         raise HTTPException(status_code=400, detail="Upload an mp4/avi/mov/mkv/webm video.")
@@ -1232,14 +1338,7 @@ async def analyze_uploaded_video(file: UploadFile = File(...)):
     add_log(f"Analyzing uploaded video {dest}", kind="review")
     try:
         # E1: heavy CPU work off the event loop so every camera keeps being scored.
-        result = await asyncio.to_thread(
-            analyze_video_file,
-            dest,
-            model,
-            device,
-            thresholds=THRESHOLDS,
-            model_version=MODEL_VERSION,
-        )
+        result = await asyncio.to_thread(_analyze_recording, dest, entry)
     except Exception as e:
         add_log(f"Video analysis failed: {e}", level="error", kind="review")
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -1254,7 +1353,7 @@ async def analyze_uploaded_video(file: UploadFile = File(...)):
 
 
 @app.post("/analyze/evidence/{filename}")
-def analyze_evidence_file(filename: str):
+def analyze_evidence_file(filename: str, model: Optional[str] = None):
     """Re-run the model on a saved evidence clip from alerts."""
     if not is_evidence_filename(filename):
         raise HTTPException(status_code=400, detail="Invalid evidence filename.")
@@ -1264,15 +1363,10 @@ def analyze_evidence_file(filename: str):
     if not os.path.isfile(path):
         raise HTTPException(status_code=404, detail="Evidence file not found.")
 
+    entry = _model_or_400(model)
     add_log(f"Re-analyzing evidence {safe_name}", kind="review")
     try:
-        result = analyze_video_file(
-            path,
-            model=model,
-            device=device,
-            thresholds=THRESHOLDS,
-            model_version=MODEL_VERSION,
-        )
+        result = _analyze_recording(path, entry)
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
@@ -1433,12 +1527,18 @@ async def run_calibration(
     video_file: Optional[UploadFile] = File(None),
     youtube_url: Optional[str] = Form(None),
     target_fps: float = Form(CAMERA_TARGET_FPS),
-    spike_threshold: float = Form(SPIKE_THRESHOLD),
-    alert_threshold: float = Form(ALERT_THRESHOLD),
-    history_len: int = Form(SCORE_HISTORY_LEN),
+    spike_threshold: Optional[float] = Form(None),
+    alert_threshold: Optional[float] = Form(None),
+    history_len: Optional[int] = Form(None),
     pad_seconds: float = Form(2.0),
     merge_gap_seconds: float = Form(1.5),
+    model: Optional[str] = Form(None),
 ):
+    entry = _model_or_400(model)
+    t = entry.thresholds
+    spike_threshold = t["spike_threshold"] if spike_threshold is None else spike_threshold
+    alert_threshold = t["alert_threshold"] if alert_threshold is None else alert_threshold
+    history_len = int(t["score_history_len"]) if history_len is None else history_len
     if not video_file and not youtube_url:
         raise HTTPException(status_code=400, detail="Must provide video_file or youtube_url.")
     if not (1.0 <= target_fps <= 60.0):
@@ -1493,11 +1593,12 @@ async def run_calibration(
         await _save_upload(video_file, video_path)
 
     add_log(f"Starting calibration analysis on {video_path}", kind="calibration")
+    recorder = RunRecorder(MODEL_VIEW_DIR)
     try:
         events, per_sample_log, native_fps = await asyncio.to_thread(
             process_video,
             video_path,
-            model,
+            entry.model,
             device,
             target_fps=target_fps,
             spike_threshold=spike_threshold,
@@ -1505,9 +1606,11 @@ async def run_calibration(
             history_len=history_len,
             pad_seconds=pad_seconds,
             merge_gap_seconds=merge_gap_seconds,
-            thresholds=THRESHOLDS,
+            thresholds=t,
+            on_window=recorder.add,
         )
     except Exception as e:
+        recorder.discard()
         add_log(f"Calibration processing failed: {e}", level="error", kind="calibration")
         raise HTTPException(status_code=500, detail=f"Processing failed: {e}")
 
@@ -1535,7 +1638,10 @@ async def run_calibration(
         "native_fps": native_fps,
         "events": clips,
         "per_sample_log": per_sample_log,
-        "model_version": MODEL_VERSION,
+        "model_version": entry.version,
+        "model_id": entry.id,
+        "alert_threshold": alert_threshold,
+        "model_view": {"run_id": recorder.run_id, "count": recorder.count},
     }
 
 

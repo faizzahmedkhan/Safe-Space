@@ -36,7 +36,7 @@ import logging
 import math
 import os
 import subprocess
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Callable, Any, Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
@@ -80,6 +80,7 @@ def analyze_windows(
     alert_threshold: Optional[float] = None,
     history_len: Optional[int] = None,
     max_seconds: float = 0.0,
+    on_window: Optional[Callable[[List[np.ndarray]], None]] = None,
 ) -> Dict[str, Any]:
     """Run a video through exactly the live pipeline: frame_prep (HOG off) ->
     15 fps timeline resample -> timestamp clip sampling -> /255 -> model ->
@@ -97,6 +98,7 @@ def analyze_windows(
 
     resampler = FpsResampler(target_fps)
     window = ClipWindow(n=CLIP_LENGTH, fps=target_fps)
+    suitable_fraction = (thresholds or {}).get("suitable_fraction")
     tracker = make_tracker(
         thresholds,
         spike_threshold=spike_threshold,
@@ -170,7 +172,11 @@ def analyze_windows(
             continue
         last_scored = t
 
+        if suitable_fraction is not None:
+            sample["suitable"] = sample["suitable_ratio"] >= suitable_fraction
         raw = score_window(model, sample["items"], device)
+        if on_window is not None:
+            on_window(sample["items"])  # the frames just scored; one call per sample
         events = tracker.update(
             t, raw, suitable=sample["suitable"], degraded=False,
             global_motion=sample["global_motion"],
@@ -228,13 +234,14 @@ def process_video(
     pad_seconds: float,
     merge_gap_seconds: float,
     thresholds: Optional[Dict[str, Any]] = None,
+    on_window: Optional[Callable[[List[np.ndarray]], None]] = None,
 ) -> Tuple[List[Tuple[float, float, float, str]], List[dict], float]:
     """Returns (events, per_sample_log, native_fps) - same shape as before, but
     incidents now come from the shared IncidentTracker."""
     res = analyze_windows(
         path, model, device, target_fps=target_fps, thresholds=thresholds,
         spike_threshold=spike_threshold, alert_threshold=alert_threshold,
-        history_len=history_len,
+        history_len=history_len, on_window=on_window,
     )
     per_sample_log: List[dict] = []
     for s in res["samples"]:

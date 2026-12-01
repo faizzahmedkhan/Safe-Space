@@ -1,0 +1,69 @@
+.picker {
+  border: 0;
+  margin: 0 0 20px;
+  padding: 16px 20px;
+  background: var(--card);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow);
+  min-width: 0;
+}
+
+.picker legend {
+  float: left;
+  width: 100%;
+  margin-bottom: 10px;
+  padding: 0;
+}
+
+.options {
+  clear: both;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1 1 240px;
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  box-shadow: inset 0 0 0 1px var(--outline);
+  cursor: pointer;
+}
+
+.selected {
+  background: var(--tint);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.missing {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.text b {
+  color: var(--navy);
+}
+
+.hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.picker > .hint {
+  margin-top: 8px;
+}
+
+.error {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--crit-ink);
+}

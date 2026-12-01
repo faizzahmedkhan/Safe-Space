@@ -188,5 +188,7 @@ class ClipWindow:
             "span_s": picked[-1] - picked[0],
             "unique_frames": len(uniq),
             "suitable": sum(suit) >= CLIP_FRACTION * len(suit),
+            # Raw share of well-framed frames, for models using another cut-off.
+            "suitable_ratio": sum(suit) / len(suit),
             "global_motion": sum(glob) >= CLIP_FRACTION * len(glob),
         }
