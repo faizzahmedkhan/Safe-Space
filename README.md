@@ -161,13 +161,22 @@ The `.pth` weights are **not** stored in normal git history (`*.pth` is git-igno
 `.gitattributes` marks `*.pth` for Git LFS if you choose to track them with
 `git add -f`). Use `git lfs pull` if your remote stores them in LFS.
 
-The backend picks the default model like this:
+### Model options
 
-1. `SAFESPACE_MODEL=<path to .pth>` if set, otherwise
-2. the first existing file of `safespace_bullying_model_v3_weaponized.pth`,
-   `safespace_bullying_model_smart_crop.pth`, `safespace_bullying_model.pth`.
+The backend loads every model it finds at startup, and the **model picker** in the
+dashboard switches between them. Live cameras use the selected model; uploads and
+calibration can pick one per run.
 
-The dashboard's model picker can switch between the models that are present.
+| Option in the picker | Weights file | Notes |
+| --- | --- | --- |
+| Current model (v3) | `safespace_bullying_model_v3_weaponized.pth` | Original model. |
+| New crowd model | `safespace_crowd_r3d_20261128.pth` | From the R8 training run (trained with crowd fight footage). |
+| New crowd model + relaxed framing | same file as above | Lets a window alert when only 25% of its frames are well framed. |
+
+A missing file only hides its option (a warning is logged). The model selected at startup
+is the first available one in the table, unless `SAFESPACE_MODEL` points at one of these
+files. If `SAFESPACE_MODEL` points at any other `.pth` file, it is added as an extra
+"custom" option and selected.
 
 At boot it logs the file's SHA-256 (first 12 chars) and every alert is stamped with
 `model_version` (`<file stem>@<sha12>`).
@@ -250,6 +259,19 @@ new incidents; they never stop an active recording.
    - Click **Connect phone**
 
 If the phone connection fails, Windows firewall or phone app access can be the issue. Allow Python/PowerShell or the browser through the firewall, and try again.
+
+### Phone screen as a camera (Android, USB)
+
+`screen_bridge.py` streams an Android phone's screen to SafeSpace as if it were an IP
+Webcam, for example to test with a video playing on the phone. It needs `adb` and
+`ffmpeg` installed and the phone connected by USB with USB debugging on.
+
+```bash
+python screen_bridge.py                       # optional: --crop LEFT,TOP,WIDTH,HEIGHT (percent) --port 8090
+```
+
+Then add a camera in the dashboard with IP `127.0.0.1`, port `8090`, path `/video`.
+Everything on the phone screen is captured, notifications included.
 
 ### Quick test without a phone
 
