@@ -10,7 +10,7 @@ import shutil
 import tempfile
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Optional
@@ -37,7 +37,9 @@ from inference_core import (
     predict_violence,
 )
 from model_registry import ModelEntry, ModelRegistry
-from model_view import LiveModelView, RunRecorder, run_window_path
+import evaluation
+from model_inspect import explain_window
+from model_view import LiveModelView, RunRecorder, load_strip, run_context, run_file_path, run_window_path
 from retention import prune_dir, retention_budgets
 from validators import (
     is_clip_filename,
@@ -1097,9 +1099,99 @@ def run_model_view_image(run_id: str, index: int):
     return FileResponse(path, media_type="image/png")
 
 
+@app.get("/model-view/{run_id}/context.json")
+def run_model_view_context(run_id: str):
+    """How each frame of an offline run was cropped, and which frames each window used."""
+    ctx = run_context(MODEL_VIEW_DIR, run_id)
+    if ctx is None:
+        raise HTTPException(status_code=404, detail="No crop details for that run.")
+    return ctx
+
+
+@app.get("/model-view/{run_id}/{kind}/{n}.{ext}")
+def run_model_view_file(run_id: str, kind: str, n: int, ext: str):
+    """Small uncropped copy of a source frame (frames/<n>.jpg) or its motion mask (masks/<n>.png)."""
+    path = run_file_path(MODEL_VIEW_DIR, run_id, kind, n)
+    if path is None or not path.endswith("." + ext):
+        raise HTTPException(status_code=404, detail="That frame is no longer available.")
+    return FileResponse(path, media_type="image/jpeg" if ext == "jpg" else "image/png")
+
+
+# --- Looking inside the model (Grad-CAM, frame importance, what-if tests) ---
+_EXPLAIN_CACHE: "OrderedDict[tuple, dict]" = OrderedDict()
+_EXPLAIN_CACHE_MAX = 24
+_explain_lock: Optional[asyncio.Lock] = None  # one at a time: each takes seconds of CPU
+
+
+async def _explain(key: tuple, frames: list, entry: ModelEntry) -> dict:
+    global _explain_lock
+    if _explain_lock is None:  # made inside the running loop (Python 3.9 binds locks to a loop)
+        _explain_lock = asyncio.Lock()
+    cache_key = (*key, entry.id)
+    async with _explain_lock:
+        if cache_key not in _EXPLAIN_CACHE:
+            result = await asyncio.to_thread(explain_window, entry.model, frames)
+            result["model_id"] = entry.id
+            result["model_label"] = entry.label
+            _EXPLAIN_CACHE[cache_key] = result
+            while len(_EXPLAIN_CACHE) > _EXPLAIN_CACHE_MAX:
+                _EXPLAIN_CACHE.popitem(last=False)
+        _EXPLAIN_CACHE.move_to_end(cache_key)
+        return _EXPLAIN_CACHE[cache_key]
+
+
+@app.post("/model-view/{run_id}/{index}/explain")
+async def explain_run_window(run_id: str, index: int, model: Optional[str] = None):
+    path = run_window_path(MODEL_VIEW_DIR, run_id, index)
+    if path is None:
+        raise HTTPException(status_code=404, detail="That window is no longer available.")
+    if model is None:  # default: the model that scored this run
+        model = (run_context(MODEL_VIEW_DIR, run_id) or {}).get("model_id")
+        if model not in MODELS.entries:
+            model = None
+    entry = _model_or_400(model)
+    with open(path, "rb") as f:
+        frames = load_strip(f.read())
+    return await _explain(("run", run_id, index), frames, entry)
+
+
+@app.post("/cameras/{camera_id}/model-view/{stream_id}/{seq}/explain")
+async def explain_live_window(camera_id: str, stream_id: str, seq: int, model: Optional[str] = None):
+    view = get_camera_or_404(camera_id)["model_view"]
+    frames = view.frames(stream_id, seq)
+    if frames is None:
+        raise HTTPException(status_code=404, detail="That window is no longer available.")
+    if model is None:
+        model = (view.meta(stream_id, seq) or {}).get("model_id")
+        if model not in MODELS.entries:
+            model = None
+    entry = _model_or_400(model)
+    return await _explain(("live", camera_id, stream_id, seq), frames, entry)
+
+
+@app.get("/evaluation")
+def get_evaluation(model: Optional[str] = None):
+    """Per-clip held-out scores for one model (confusion matrix, ROC, breakdowns)."""
+    entry = _model_or_400(model)
+    data = evaluation.evaluation_data(entry.id)
+    if data is None:
+        raise HTTPException(status_code=404, detail=f"No held-out test scores for '{entry.label}'.")
+    data["model_label"] = entry.label
+    data["alert_threshold"] = entry.thresholds["alert_threshold"]
+    return data
+
+
+@app.get("/evaluation/thumb/{clip_id}.jpg")
+def get_evaluation_thumb(clip_id: str):
+    jpg = evaluation.thumbnail(clip_id)
+    if jpg is None:
+        raise HTTPException(status_code=404, detail="No thumbnail for that clip.")
+    return Response(content=jpg, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+
 def _analyze_recording(path: str, entry: ModelEntry) -> dict:
     """Blocking: score a recording and keep every window the model saw."""
-    recorder = RunRecorder(MODEL_VIEW_DIR)
+    recorder = RunRecorder(MODEL_VIEW_DIR, model_id=entry.id)
     try:
         result = analyze_video_file(
             path,
@@ -1112,6 +1204,7 @@ def _analyze_recording(path: str, entry: ModelEntry) -> dict:
     except Exception:
         recorder.discard()
         raise
+    recorder.finish()
     result["model_id"] = entry.id
     result["model_view"] = {"run_id": recorder.run_id, "count": recorder.count}
     return result
@@ -1593,7 +1686,7 @@ async def run_calibration(
         await _save_upload(video_file, video_path)
 
     add_log(f"Starting calibration analysis on {video_path}", kind="calibration")
-    recorder = RunRecorder(MODEL_VIEW_DIR)
+    recorder = RunRecorder(MODEL_VIEW_DIR, model_id=entry.id)
     try:
         events, per_sample_log, native_fps = await asyncio.to_thread(
             process_video,
@@ -1613,6 +1706,7 @@ async def run_calibration(
         recorder.discard()
         add_log(f"Calibration processing failed: {e}", level="error", kind="calibration")
         raise HTTPException(status_code=500, detail=f"Processing failed: {e}")
+    recorder.finish()
 
     clips = []
     base = os.path.splitext(os.path.basename(video_path))[0]

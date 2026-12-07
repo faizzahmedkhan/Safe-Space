@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Pause, Play, SkipBack, SkipForward } from "lucide-react";
-import type { ViewWindow } from "@/lib/models";
+import { countCropJumps, fetchExplanation, type ViewWindow } from "@/lib/models";
+import WindowInspector, { type ExplainState, type HeatMode, type Layer } from "./WindowInspector";
 import styles from "./ModelView.module.css";
 
 export const FRAMES_PER_WINDOW = 16;
@@ -53,6 +54,9 @@ export default function ModelView({
   const [frame, setFrame] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState(0.25);
+  const [explains, setExplains] = useState<Record<string, ExplainState>>({});
+  const [heat, setHeat] = useState<HeatMode>("off");
+  const [layer, setLayer] = useState<Layer>("layer3");
 
   useEffect(() => {
     if (!playing) return;
@@ -77,6 +81,27 @@ export default function ModelView({
     hold();
     setFrame((i + FRAMES_PER_WINDOW) % FRAMES_PER_WINDOW);
   };
+
+  const explain = current ? explains[current.key] : undefined;
+  const runExplain = useCallback(async (w: ViewWindow) => {
+    if (!w.explainPath) return;
+    setPicked(w); // keep it on screen while the model runs
+    setExplains((m) => ({ ...m, [w.key]: { status: "loading" } }));
+    try {
+      const data = await fetchExplanation(w.explainPath);
+      setExplains((m) => ({ ...m, [w.key]: { status: "ready", data } }));
+    } catch (e) {
+      const error = e instanceof Error ? e.message : "Could not run the model on this window.";
+      setExplains((m) => ({ ...m, [w.key]: { status: "error", error } }));
+    }
+  }, []);
+
+  // Heatmap shown on the player (and grid) instead of the plain frames, when chosen and available.
+  const heatUrl =
+    current && heat !== "off" && explain?.status === "ready"
+      ? explain.data.gradcam[layer][heat === "for" ? "for_url" : "against_url"]
+      : null;
+  const playerUrl = heatUrl ?? current?.url ?? "";
 
   return (
     <section className={styles.view} aria-label={title}>
@@ -110,9 +135,10 @@ export default function ModelView({
           <div className={styles.top}>
             <div className={styles.player}>
               <figure>
-                <Frame url={current.url} index={frame} className={styles.big} />
+                <Frame url={playerUrl} index={frame} className={styles.big} />
                 <figcaption className="mono">
                   {current.title} · frame {frame + 1}/{FRAMES_PER_WINDOW}
+                  {heatUrl && ` · Grad-CAM ${heat === "for" ? "towards dangerous" : "towards normal"}`}
                 </figcaption>
               </figure>
               <div className={styles.controls}>
@@ -175,7 +201,7 @@ export default function ModelView({
                     title={`Show frame ${i + 1} large`}
                   >
                     <Frame
-                      url={current.url}
+                      url={playerUrl}
                       index={i}
                       className={`${styles.cell} ${i === frame ? styles.cellOn : ""}`}
                     />
@@ -185,6 +211,21 @@ export default function ModelView({
               </div>
             </div>
           </div>
+
+          <WindowInspector
+            key={current.key}
+            frames={FRAMES_PER_WINDOW}
+            frame={frame}
+            onFrame={showFrame}
+            crop={current.crop}
+            explain={explain}
+            onExplain={current.explainPath ? () => void runExplain(current) : undefined}
+            heat={heat}
+            onHeat={setHeat}
+            layer={layer}
+            onLayer={setLayer}
+            stripUrl={current.url}
+          />
 
           <h3 className={styles.listTitle}>
             {follow ? "Recent windows" : "All windows"} ({windows.length})
@@ -204,6 +245,9 @@ export default function ModelView({
                       Raw {w.rawPct.toFixed(1)}%
                     </span>
                     {w.tags.length > 0 && <span className={styles.rowTags}>{w.tags.join(" · ")}</span>}
+                    {w.crop && countCropJumps(w.crop.notes) > 0 && (
+                      <span className={styles.rowTags}>Crop jumped {countCropJumps(w.crop.notes)}×</span>
+                    )}
                   </span>
                   <span className={styles.stripScroll}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}

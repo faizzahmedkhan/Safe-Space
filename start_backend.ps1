@@ -6,6 +6,16 @@
 
 Set-Location -Path $PSScriptRoot
 
+# Load local secrets (e.g. SAFESPACE_API_KEY) from .env if present
+$envFile = Join-Path $PSScriptRoot ".env"
+if (Test-Path $envFile) {
+  Get-Content $envFile | ForEach-Object {
+    if ($_ -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$') {
+      Set-Item -Path "Env:$($Matches[1])" -Value $Matches[2]
+    }
+  }
+}
+
 $activate = Join-Path $PSScriptRoot ".venv\Scripts\Activate.ps1"
 if (Test-Path $activate) { . $activate } else { Write-Warning "No .venv found - using the Python on PATH." }
 

@@ -1,33 +1,173 @@
-# SafeSpace - AI Safety Monitor (Windows)
+# SafeSpace - AI Safety Monitor
 
-SafeSpace is a real-time AI safety monitor for Windows that watches a camera feed (laptop webcam or phone IP Webcam), looks for suspicious physical activity like bullying or fights, and saves evidence clips when an incident is detected.
+SafeSpace watches camera feeds (laptop webcam, phone IP Webcam, or a phone screen),
+looks for fights and bullying, and saves an evidence clip when an incident happens.
+You can also upload a recorded video and get a verdict.
 
-Stack:
+It has two parts that run at the same time:
 
-- **Backend:** FastAPI + OpenCV + PyTorch (R3D-18)
-- **Dashboard:** Next.js operator UI at `http://localhost:3000`
+- **Backend** (Python: FastAPI + PyTorch R3D-18) on `http://127.0.0.1:8000`
+- **Dashboard** (Next.js) on `http://localhost:3000`, which is what you open in the browser
 
-## Windows Setup
+---
 
-### 1. Clone the repository
+## Quick start
 
-```powershell
+### What you need
+
+- **Python 3.9+**
+- **Node.js 18.18+** (includes `npm`)
+- **The model weights** (`.pth` files). They are too big for git, so get them from the
+  project owner and put them in the project root folder (next to `main.py`):
+  - `safespace_bullying_model_v3_weaponized.pth` (+ its `.json`)
+  - `safespace_crowd_r3d_20261128.pth` (+ its `.json`)
+
+### Step 1: Get the code
+
+```bash
 git clone <repo_url>
-cd "Safe-Space"
+cd <repo_folder>
 ```
 
-### 2. Get the model weights
+### Step 2: Install the backend (Python)
 
-The `.pth` weights are large and are **not** stored in normal git history
-(`*.pth` is git-ignored; `.gitattributes` marks `*.pth` for Git LFS if you choose to
-track them with `git add -f`). Put the weights file in the project root, or use
-`git lfs pull` if your remote stores them in LFS.
+**macOS**
 
-The backend picks the model like this:
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+**Windows (PowerShell)**
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+> If PowerShell blocks the activate script, run
+> `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once and try again.
+
+### Step 3: Install the dashboard (Node)
+
+```bash
+cd frontend
+npm install
+cd ..
+```
+
+### Step 4: Set up the API key
+
+The API key is a password you make up. The backend refuses any request that does not
+carry it, and the dashboard sends it automatically. You put the **same key in two files**.
+
+**4a. Make up a key.** Any long random string works. To generate one:
+
+```bash
+python3 -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+**4b. Backend key:** copy `.env.example` to `.env` in the project root and paste your key:
+
+```bash
+cp .env.example .env                 # Windows: copy .env.example .env
+```
+
+```ini
+# .env
+SAFESPACE_API_KEY=paste-your-key-here
+```
+
+**4c. Dashboard key:** copy `frontend/.env.example` to `frontend/.env.local` and paste the
+**same** key:
+
+```bash
+cp frontend/.env.example frontend/.env.local      # Windows: copy frontend\.env.example frontend\.env.local
+```
+
+```ini
+# frontend/.env.local
+NEXT_PUBLIC_API_URL=http://127.0.0.1:8000
+NEXT_PUBLIC_SAFESPACE_KEY=paste-your-key-here
+```
+
+Both files are git-ignored, so the key is never committed. The start scripts load `.env`
+for you. If you change either file, restart the backend **and** the dashboard.
+
+**Checking it works:** the backend log prints a warning at startup if no key is set, and
+`http://127.0.0.1:8000/` shows `"auth_enabled": true` when it is. If the dashboard shows
+*"API key missing or invalid"*, the two keys do not match, or the dashboard was not
+restarted after editing `frontend/.env.local`.
+
+> You can leave `SAFESPACE_API_KEY` empty to switch authentication off. Only do this when
+> the backend listens on your own computer (the default). Always set a key if you use
+> `SAFESPACE_LAN=1`.
+
+### Step 5: Run it
+
+**macOS, one click:** double-click `start_all.command` (or run `./start_all.command` in
+Terminal). It starts the backend and the dashboard and opens the browser. Press `Ctrl+C`
+in that Terminal window to stop both.
+
+**Or run the two parts separately** (two terminals, both from the project root):
+
+Terminal 1, backend:
+
+```bash
+./start_backend.command        # macOS (use Terminal.app so it can reach a phone on Wi-Fi)
+.\start_backend.ps1            # Windows PowerShell
+```
+
+Terminal 2, dashboard:
+
+```bash
+cd frontend
+npm run dev
+```
+
+Then open **http://localhost:3000**.
+
+Start the backend first. Do not add `--reload` to uvicorn: a reload restarts the AI watcher
+and drops live cameras. If `uvicorn` is not found, the virtual environment is not active.
+
+### Pages in the dashboard
+
+- **Home** (`/`): live cameras, alerts and video upload. Pick which model to use and
+  open the live model view to see what the model sees.
+- **Calibration** (`/calibration`): run a video through the model and tune thresholds.
+- **Evaluation** (`/evaluation`): confusion matrix, ROC curve and per-dataset results on
+  the held-out test clips (`evaluation/r8_scores.csv`). Clip thumbnails need
+  `kaggle_pipeline/out/index/thumbs.zip`; it is not in git, so set
+  `SAFESPACE_EVAL_THUMBS=<path to thumbs.zip>` in `.env` if yours is elsewhere. The page
+  works without thumbnails.
+
+### Troubleshooting
+
+| Problem | Fix |
+| --- | --- |
+| Dashboard says "API key missing or invalid" | Keys in `.env` and `frontend/.env.local` must match exactly; restart both parts. |
+| Dashboard shows nothing / cannot reach backend | Backend not running, or `NEXT_PUBLIC_API_URL` is wrong. Open `http://127.0.0.1:8000/` to check. |
+| `uvicorn: command not found` | Activate the venv (Step 2) first. |
+| "No model weights found" at startup | Put the `.pth` files in the project root, or set `SAFESPACE_MODEL`. |
+| Port 8000 or 3000 already in use | Stop the old backend/dashboard (`Ctrl+C`) or close the other app using the port. |
+
+---
+
+## Model weights and thresholds
+
+The `.pth` weights are **not** stored in normal git history (`*.pth` is git-ignored;
+`.gitattributes` marks `*.pth` for Git LFS if you choose to track them with
+`git add -f`). Use `git lfs pull` if your remote stores them in LFS.
+
+The backend picks the default model like this:
 
 1. `SAFESPACE_MODEL=<path to .pth>` if set, otherwise
 2. the first existing file of `safespace_bullying_model_v3_weaponized.pth`,
    `safespace_bullying_model_smart_crop.pth`, `safespace_bullying_model.pth`.
+
+The dashboard's model picker can switch between the models that are present.
 
 At boot it logs the file's SHA-256 (first 12 chars) and every alert is stamped with
 `model_version` (`<file stem>@<sha12>`).
@@ -40,62 +180,20 @@ the top level or under a `"thresholds"` key). Otherwise the defaults in `thresho
 `inference_core.py` apply (alert 0.67, spike 0.90). Re-run `video_calibration.py` for each
 new model and update its sidecar.
 
-### 3. Create and activate the Python virtual environment
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-```
-
-If you prefer Command Prompt:
-
-```cmd
-.venv\Scripts\activate.bat
-```
-
-### 4. Install Python dependencies
-
-```powershell
-pip install -r requirements.txt
-```
-
-### 5. Install dashboard dependencies
-
-```powershell
-cd frontend
-npm install
-cd ..
-```
-
-## Running the App
-
-SafeSpace runs as two separate processes: backend and frontend.
-
-### Backend (FastAPI)
-
-From the project root in PowerShell:
-
-```powershell
-.\start_backend.ps1          # Windows (binds 127.0.0.1 only)
-./start_backend.command      # macOS (run in Terminal.app)
-```
-
-or manually: `uvicorn main:app --host 127.0.0.1 --port 8000` (no `--reload`: a reload
-restarts the AI watcher and drops live cameras).
+## Reference
 
 The server binds **127.0.0.1 by default**. Set `SAFESPACE_LAN=1` to listen on all
 interfaces, and always set `SAFESPACE_API_KEY` when you do.
-
-If `uvicorn` is not found, ensure the virtual environment is activated and retry.
 
 ### Configuration (environment variables)
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `SAFESPACE_API_KEY` | unset | If set, every endpoint except `GET /` needs header `X-SafeSpace-Key: <key>` or query `?key=<key>` (the query form is for `<img>`/`<video>` tags). Unset = auth disabled (a warning is logged at startup). |
+| `SAFESPACE_API_KEY` | unset | Set it in `.env` (see Step 4). If set, every endpoint except `GET /` needs header `X-SafeSpace-Key: <key>` or query `?key=<key>` (the query form is for `<img>`/`<video>` tags). Unset = auth disabled (a warning is logged at startup). |
 | `SAFESPACE_CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated dashboard origins (also used by the LAN bridge). |
 | `SAFESPACE_LAN` | unset | `1` makes the start scripts bind `0.0.0.0` instead of `127.0.0.1`. |
 | `SAFESPACE_MODEL` | auto | Path to the `.pth` weights (see above). |
+| `SAFESPACE_EVAL_THUMBS` | `kaggle_pipeline/out/index/thumbs.zip` | Thumbnails for the Evaluation page (optional). |
 | `SAFESPACE_MAX_UPLOAD_MB` | `500` | Upload cap for `/analyze/video` and `/calibration/run` (HTTP 413 above it). |
 | `SAFESPACE_LOG_DIR` | `logs` | Rotating log file `safespace.log` (5 MB x 5). |
 | `SAFESPACE_EVIDENCE_MAX_MB` / `_MAX_DAYS` | `5000` / `30` | Retention for `evidence/`. |
@@ -103,6 +201,8 @@ If `uvicorn` is not found, ensure the virtual environment is activated and retry
 | `SAFESPACE_CALIBRATION_MAX_MB` / `_MAX_DAYS` | `2000` / `7` | Retention for `uploads/calibration/`. |
 
 ### Authentication
+
+Setup steps are in [Step 4](#step-4-set-up-the-api-key). How it works:
 
 With `SAFESPACE_API_KEY` set, the dashboard must send `X-SafeSpace-Key` on API calls and
 `?key=` on `<img>`/`<video>` URLs (feed, evidence, calibration clips). Requests without a
@@ -128,17 +228,6 @@ after 5 s of calm (min 10 s, max 120 s), then a 5 s cooldown applies. Alerts car
 `n_triggers`, `end_timestamp` and `model_version`. Degraded cameras (< 8 real fps),
 global-motion clips (shake / lighting changes) and unsuitable framing only **block opening**
 new incidents; they never stop an active recording.
-
-### Dashboard (Next.js)
-
-Open a second terminal, then:
-
-```powershell
-cd frontend
-npm run dev
-```
-
-Open **http://localhost:3000** in your browser.
 
 ### Useful backend endpoints
 
@@ -210,7 +299,7 @@ $env:SAFESPACE_MODEL = "safespace_bullying_model_ft_<timestamp>.pth"
 | POST   | `/analyze/evidence/{filename}`      | Re-analyze a saved evidence clip                       |
 | POST   | `/review/label-evidence/{filename}` | Copy clip to `data/safe` or `data/unsafe` for training |
 
-## Notes for Windows Users
+## Notes for Windows users
 
 - Use PowerShell or Command Prompt as administrator if you hit permission errors.
 - If camera access is blocked, allow Python, PowerShell, and your browser through Windows Firewall.

@@ -70,6 +70,46 @@ def score_window(model: nn.Module, frames_rgb_112: List[np.ndarray], device: tor
     return float(predict_violence(model, batch)[0].item())
 
 
+CONTEXT_WIDTH = 256  # px width of the stored full-frame preview (crop explainer)
+MAX_BLOBS = 8
+
+
+def crop_note(frame_bgr: np.ndarray, meta: Dict[str, Any], debug: Dict[str, Any], frame_no: int, t: float) -> dict:
+    """How frame_prep chose this frame's crop, in fractions of the frame, plus a
+    small copy of the whole frame and of its motion mask (for the dashboard)."""
+    h, w = frame_bgr.shape[:2]
+    tw = min(CONTEXT_WIDTH, w)
+    th = max(1, round(h * tw / w))
+    mask = debug.get("mask")
+    small_mask = None
+    if mask is not None:
+        small_mask = (cv2.resize(mask, (tw, th), interpolation=cv2.INTER_AREA) > 0).astype(np.uint8) * 255
+
+    def rel(x, y, bw, bh):
+        return [round(x / w, 4), round(y / h, 4), round(bw / w, 4), round(bh / h, 4)]
+
+    x0, y0, side = debug["crop"]
+    min_area = debug.get("min_blob_area", 0.0)
+    return {
+        "frame": frame_no,
+        "t": round(t, 3),
+        "method": meta.get("method"),
+        "crop": rel(x0, y0, side, side),
+        "chosen": None if debug.get("chosen_box") is None else rel(*debug["chosen_box"]),
+        "blobs": [
+            {"box": rel(x, y, bw, bh), "area_frac": round(a / (w * h), 5), "big_enough": a >= min_area}
+            for x, y, bw, bh, a in debug.get("blobs", [])[:MAX_BLOBS]
+        ],
+        "first_frame": bool(debug.get("first_frame")),
+        "subject_area_frac": meta.get("subject_area_frac"),
+        "motion_area_frac": meta.get("motion_area_frac"),
+        "suitable": bool(meta.get("suitable_for_model")),
+        "global_motion": bool(meta.get("global_motion")),
+        "image": cv2.resize(frame_bgr, (tw, th), interpolation=cv2.INTER_AREA),
+        "mask": small_mask,
+    }
+
+
 def analyze_windows(
     path: str,
     model: nn.Module,
@@ -80,11 +120,14 @@ def analyze_windows(
     alert_threshold: Optional[float] = None,
     history_len: Optional[int] = None,
     max_seconds: float = 0.0,
-    on_window: Optional[Callable[[List[np.ndarray]], None]] = None,
+    on_window: Optional[Callable[[List[np.ndarray], List[Optional[dict]]], None]] = None,
 ) -> Dict[str, Any]:
     """Run a video through exactly the live pipeline: frame_prep (HOG off) ->
     15 fps timeline resample -> timestamp clip sampling -> /255 -> model ->
-    IncidentTracker.  Returns raw per-window samples plus incident records."""
+    IncidentTracker.  Returns raw per-window samples plus incident records.
+
+    on_window(frames, crop_notes) is called for every scored window with the 16
+    frames the model saw and, per frame, how its crop was chosen (crop_note())."""
     cap = cv2.VideoCapture(path)
     if not cap.isOpened():
         raise RuntimeError(f"Could not open video: {path}")
@@ -149,9 +192,11 @@ def analyze_windows(
         if not resampler.keep(t, native_dt):
             continue
 
+        debug: Optional[dict] = {} if on_window is not None else None
         rgb, meta, prev_gray = prepare_for_model(
-            frame, prev_gray, person_box_cache=None, run_person_detector=False
+            frame, prev_gray, person_box_cache=None, run_person_detector=False, debug=debug
         )
+        note = None if debug is None else crop_note(frame, meta, debug, src_index, t)
         last_meta = meta
         last_t = t
         if meta.get("suitable_for_model"):
@@ -160,7 +205,9 @@ def analyze_windows(
             unsuitable_count += 1
         if meta.get("global_motion"):
             global_count += 1
-        if window.add(t, rgb, meta.get("suitable_for_model", True), meta.get("global_motion", False)):
+        if window.add(
+            t, rgb, meta.get("suitable_for_model", True), meta.get("global_motion", False), extra=note
+        ):
             prev_gray = None
             handle(tracker.reset(t, reason="gap"))
             last_scored = None
@@ -176,7 +223,7 @@ def analyze_windows(
             sample["suitable"] = sample["suitable_ratio"] >= suitable_fraction
         raw = score_window(model, sample["items"], device)
         if on_window is not None:
-            on_window(sample["items"])  # the frames just scored; one call per sample
+            on_window(sample["items"], sample["extras"])  # the frames just scored; one call per sample
         events = tracker.update(
             t, raw, suitable=sample["suitable"], degraded=False,
             global_motion=sample["global_motion"],
@@ -234,7 +281,7 @@ def process_video(
     pad_seconds: float,
     merge_gap_seconds: float,
     thresholds: Optional[Dict[str, Any]] = None,
-    on_window: Optional[Callable[[List[np.ndarray]], None]] = None,
+    on_window: Optional[Callable[[List[np.ndarray], List[Optional[dict]]], None]] = None,
 ) -> Tuple[List[Tuple[float, float, float, str]], List[dict], float]:
     """Returns (events, per_sample_log, native_fps) - same shape as before, but
     incidents now come from the shared IncidentTracker."""

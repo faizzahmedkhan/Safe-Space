@@ -33,7 +33,8 @@ import ModelView from "@/components/ModelView";
 import MonitorPanel from "@/components/MonitorPanel";
 import StatBand from "@/components/StatBand";
 import { useModels } from "@/components/useModels";
-import { runWindowUrl, windowTags } from "@/lib/models";
+import { useRunContext } from "@/components/useRunContext";
+import { runExplainPath, runWindowUrl, windowCrop, windowTags } from "@/lib/models";
 import styles from "./page.module.css";
 
 const POLL_MS = 1000;
@@ -85,6 +86,7 @@ export default function DashboardPage() {
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [reviewResult, setReviewResult] = useState<AnalyzeResult | null>(null);
+  const runContext = useRunContext(reviewResult?.model_view?.run_id);
   const [labelMsg, setLabelMsg] = useState<string | null>(null);
 
   const backendOnline = errors.cameras === null && cameras.length >= 0 && !authFailed && hasLoaded.current;
@@ -565,6 +567,8 @@ export default function DashboardPage() {
                     windows={reviewResult.samples.slice(0, reviewResult.model_view.count).map((s, i) => ({
                       key: String(i),
                       url: runWindowUrl(reviewResult.model_view!.run_id, i),
+                      explainPath: runExplainPath(reviewResult.model_view!.run_id, i),
+                      crop: windowCrop(runContext, reviewResult.model_view!.run_id, i),
                       title: `Window ${i + 1}, ending ${s.t_sec.toFixed(2)}s`,
                       rawPct: s.raw_pct,
                       smoothedPct: s.smoothed_pct,

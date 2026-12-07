@@ -18,7 +18,8 @@ import AppBar from "@/components/AppBar";
 import ModelPicker from "@/components/ModelPicker";
 import ModelView from "@/components/ModelView";
 import { useModels } from "@/components/useModels";
-import { runWindowUrl, windowTags, type ModelViewRun } from "@/lib/models";
+import { useRunContext } from "@/components/useRunContext";
+import { runExplainPath, runWindowUrl, windowCrop, windowTags, type ModelViewRun } from "@/lib/models";
 import styles from "./page.module.css";
 
 const CALIBRATION_TIMEOUT_MS = 30 * 60 * 1000;
@@ -87,6 +88,7 @@ export default function CalibrationPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<CalibrationResult | null>(null);
+  const runContext = useRunContext(result?.model_view?.run_id);
   const [elapsed, setElapsed] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -314,6 +316,8 @@ export default function CalibrationPage() {
                   windows={result.per_sample_log.slice(0, result.model_view.count).map((s, i) => ({
                     key: String(i),
                     url: runWindowUrl(result.model_view!.run_id, i),
+                    explainPath: runExplainPath(result.model_view!.run_id, i),
+                    crop: windowCrop(runContext, result.model_view!.run_id, i),
                     title: `Window ${i + 1}, ending ${s.time_sec.toFixed(2)}s`,
                     rawPct: s.raw_score * 100,
                     smoothedPct: s.smoothed_avg * 100,

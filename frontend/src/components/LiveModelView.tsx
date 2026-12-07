@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import ModelView from "@/components/ModelView";
-import { fetchLiveView, liveWindowUrl, windowTags, type LiveWindow } from "@/lib/models";
+import { fetchLiveView, liveExplainPath, liveWindowUrl, windowTags, type LiveWindow } from "@/lib/models";
 
 const POLL_MS = 600;
 const KEEP = 60; // matches the backend buffer
@@ -59,6 +59,7 @@ export default function LiveModelView({ cameraId, threshold }: { cameraId: strin
       windows={items.map((w) => ({
         key: `${w.streamId}-${w.seq}`,
         url: liveWindowUrl(cameraId, w.streamId, w.seq),
+        explainPath: liveExplainPath(cameraId, w.streamId, w.seq),
         title: `#${w.seq} at ${w.time} · ${w.model_id}`,
         rawPct: w.raw_pct,
         smoothedPct: w.smoothed_pct,

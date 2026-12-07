@@ -127,12 +127,15 @@ class ClipWindow:
         self.items: Deque[Any] = deque(maxlen=max_items)
         self.suitable: Deque[bool] = deque(maxlen=max_items)
         self.global_motion: Deque[bool] = deque(maxlen=max_items)
+        # Optional per-frame notes (e.g. how the crop was chosen), returned with the sample.
+        self.extras: Deque[Any] = deque(maxlen=max_items)
 
     def clear(self) -> None:
         self.ts.clear()
         self.items.clear()
         self.suitable.clear()
         self.global_motion.clear()
+        self.extras.clear()
 
     def __len__(self) -> int:
         return len(self.ts)
@@ -141,7 +144,9 @@ class ClipWindow:
     def last_ts(self) -> Optional[float]:
         return self.ts[-1] if self.ts else None
 
-    def add(self, ts: float, item: Any, suitable: bool = True, global_motion: bool = False) -> bool:
+    def add(
+        self, ts: float, item: Any, suitable: bool = True, global_motion: bool = False, extra: Any = None
+    ) -> bool:
         """Append a frame.  Returns True if a gap was detected, in which case
         the window was cleared first (the new frame starts a fresh clip)."""
         gap = detect_gap(self.last_ts, ts, self.max_gap)
@@ -151,11 +156,13 @@ class ClipWindow:
         self.items.append(item)
         self.suitable.append(bool(suitable))
         self.global_motion.append(bool(global_motion))
+        self.extras.append(extra)
         while self.ts and self.ts[0] < ts - self.retain_s:
             self.ts.popleft()
             self.items.popleft()
             self.suitable.popleft()
             self.global_motion.popleft()
+            self.extras.popleft()
         return gap
 
     def available_in_span(self) -> int:
@@ -183,6 +190,7 @@ class ClipWindow:
         return {
             "indices": idx,
             "items": [self.items[i] for i in idx],
+            "extras": [self.extras[i] for i in idx],
             "t_start": picked[0],
             "t_end": t_end,
             "span_s": picked[-1] - picked[0],

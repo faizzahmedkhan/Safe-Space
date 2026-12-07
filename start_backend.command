@@ -11,6 +11,11 @@
 cd "$(dirname "$0")"
 source .venv/bin/activate
 
+# Load local secrets (e.g. SAFESPACE_API_KEY) from .env if present
+if [[ -f .env ]]; then
+  set -a; source .env; set +a
+fi
+
 HOST=127.0.0.1
 if [[ "${SAFESPACE_LAN:-0}" == "1" ]]; then
   HOST=0.0.0.0

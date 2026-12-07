@@ -137,11 +137,14 @@ def _detect_person_box(frame: np.ndarray) -> Optional[Tuple[int, int, int, int]]
 
 
 def _detect_motion_box(
-    frame: np.ndarray, prev_gray: Optional[np.ndarray]
+    frame: np.ndarray, prev_gray: Optional[np.ndarray], debug: Optional[dict] = None
 ) -> Tuple[Optional[Tuple[int, int, int, int]], np.ndarray, float, float]:
     """Returns (box, gray, motion_area_frac, brightness_jump).  The box/gray
     values are identical to the pre-B3 implementation; the last two are extra
-    statistics used only for the global_motion flag."""
+    statistics used only for the global_motion flag.
+
+    debug: if a dict is given, it receives the motion mask and every blob
+    (for the dashboard's "how was the crop chosen" view).  Results are unchanged."""
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     gray = cv2.GaussianBlur(gray, (5, 5), 0)
     if prev_gray is None or prev_gray.shape != gray.shape:
@@ -154,6 +157,12 @@ def _detect_motion_box(
     motion_frac = float(np.count_nonzero(th)) / float(th.size)
     th = cv2.dilate(th, np.ones((5, 5), np.uint8), iterations=2)
     contours, _ = cv2.findContours(th, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if debug is not None:
+        debug["mask"] = th
+        debug["blobs"] = sorted(
+            ([*cv2.boundingRect(c), float(cv2.contourArea(c))] for c in contours),
+            key=lambda b: -b[4],
+        )
     if not contours:
         return None, gray, motion_frac, brightness_jump
     c = max(contours, key=cv2.contourArea)
@@ -171,6 +180,7 @@ def prepare_for_model(
     person_box_cache: Optional[Tuple[int, int, int, int]] = None,
     run_person_detector: bool = True,
     crop_state: Optional[dict] = None,
+    debug: Optional[dict] = None,
 ) -> Tuple[np.ndarray, Dict[str, Any], np.ndarray]:
     """
     Build a 112x112 RGB frame for the model + suitability metadata.
@@ -185,6 +195,9 @@ def prepare_for_model(
     Live mode and training both call this with person_box_cache=None,
     run_person_detector=False (HOG is off; it never fired on the training data).
     crop_state is only read/written when SMOOTH_CROP is enabled.
+
+    debug: optional dict that receives how the crop was chosen (crop square,
+    motion mask, every moving blob).  It never changes the returned frame.
     """
     h, w = frame_bgr.shape[:2]
     frame_area = float(h * w)
@@ -196,7 +209,7 @@ def prepare_for_model(
             person = detected
         # if detector finds nothing, keep previous cache briefly (caller may clear)
 
-    motion, gray, motion_frac, brightness_jump = _detect_motion_box(frame_bgr, prev_gray)
+    motion, gray, motion_frac, brightness_jump = _detect_motion_box(frame_bgr, prev_gray, debug)
 
     box = None
     method = "full_frame"
@@ -218,9 +231,9 @@ def prepare_for_model(
         subject_frac = (bw * bh) / frame_area
         if SMOOTH_CROP and crop_state is not None:
             x0, y0, side = _smooth_rect(frame_bgr, _square_rect(frame_bgr, x, y, bw, bh), crop_state)
-            crop = frame_bgr[y0 : y0 + side, x0 : x0 + side]
         else:
-            crop = _square_crop(frame_bgr, x, y, bw, bh)
+            x0, y0, side = _square_rect(frame_bgr, x, y, bw, bh)
+        crop = frame_bgr[y0 : y0 + side, x0 : x0 + side]
     else:
         # Mild center crop — still better than letterboxing empty edges sometimes
         side = int(min(h, w) * 0.7)
@@ -234,6 +247,12 @@ def prepare_for_model(
         "person_crop",
         "motion_crop",
     )
+
+    if debug is not None:
+        debug["crop"] = (int(x0), int(y0), int(side))
+        debug["chosen_box"] = None if box is None else tuple(int(v) for v in box)
+        debug["first_frame"] = prev_gray is None
+        debug["min_blob_area"] = 0.002 * frame_area
 
     resized = cv2.resize(crop, (MODEL_SIZE, MODEL_SIZE))
     rgb = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB)
