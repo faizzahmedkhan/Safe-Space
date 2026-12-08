@@ -429,6 +429,10 @@ class TestBench:
         for r in rec.get("runs", []):
             r = dict(r)
             r["verdict"] = verdict(rec["expected"], rec.get("ground_truth"), r)
+            mv = r.get("model_view")
+            if mv:
+                mv_dir = os.path.join(self.run_dir(rec["test_id"], r["run_id"]), "model_view", str(mv.get("id", "")))
+                r["model_view"] = {**mv, "available": bool(mv.get("id")) and os.path.isdir(mv_dir)}
             r["events"] = [
                 {**ev, "clip_available": bool(ev.get("clip") and self.clip_path(rec["test_id"], r["run_id"], ev["clip"]))}
                 for ev in r.get("events", [])

@@ -129,8 +129,9 @@ export type RunContext = {
   frames: Record<string, CropNote>;
 };
 
-/** Everything the crop explainer needs for one window. */
-export type WindowCrop = { runId: string; notes: CropNote[] };
+/** Everything the crop explainer needs for one window.  `base` is the API path
+ *  holding the run's frames (default: an offline run under /model-view). */
+export type WindowCrop = { runId: string; notes: CropNote[]; base?: string };
 
 export type GradCamLayer = {
   grid: string;
@@ -159,9 +160,10 @@ export async function fetchRunContext(runId: string, signal?: AbortSignal): Prom
   }
 }
 
-export function runFrameUrl(runId: string, frame: number, kind: "frames" | "masks"): string {
+export function runFrameUrl(runId: string, frame: number, kind: "frames" | "masks", base?: string): string {
   const ext = kind === "frames" ? "jpg" : "png";
-  return withKey(`${getApiUrl()}/model-view/${encodeURIComponent(runId)}/${kind}/${frame}.${ext}`);
+  const root = base ?? `/model-view/${encodeURIComponent(runId)}`;
+  return withKey(`${getApiUrl()}${root}/${kind}/${frame}.${ext}`);
 }
 
 export function runExplainPath(runId: string, index: number): string {
@@ -177,11 +179,16 @@ export async function fetchExplanation(path: string): Promise<Explanation> {
 }
 
 /** Crop notes of window `index`, or undefined if the run has none. */
-export function windowCrop(ctx: RunContext | null, runId: string, index: number): WindowCrop | undefined {
+export function windowCrop(
+  ctx: RunContext | null,
+  runId: string,
+  index: number,
+  base?: string
+): WindowCrop | undefined {
   const ids = ctx?.windows[index];
   if (!ids) return undefined;
   const notes = ids.map((n) => ctx.frames[String(n)]).filter(Boolean);
-  return notes.length === ids.length ? { runId, notes } : undefined;
+  return notes.length === ids.length ? { runId, notes, base } : undefined;
 }
 
 /** True when the crop moved to a clearly different place between two frames. */

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import AppBar from "@/components/AppBar";
+import ModelView from "@/components/ModelView";
 import ScoreTimeline from "@/components/ScoreTimeline";
 import { useModels } from "@/components/useModels";
 import {
@@ -20,13 +21,19 @@ import {
   parseIntervalText,
   rerunTest,
   saveObservations,
+  fetchTestRunContext,
   testClipUrl,
+  testExplainPath,
   testVideoUrl,
+  testViewBase,
+  testWindowUrl,
   updateTest,
+  windowAt,
   type Expected,
   type TestRecord,
   type TestRun,
 } from "@/lib/tests";
+import { windowCrop, windowTags, type RunContext } from "@/lib/models";
 import list from "../tests.module.css";
 import styles from "./report.module.css";
 
@@ -119,7 +126,7 @@ export default function TestDetailPage() {
                 <Overview rec={rec} />
                 <GroundTruth rec={rec} onSaved={setRec} />
               </div>
-              <VideoEvidence rec={rec} videoRef={video} onTime={setCursor} />
+              <VideoEvidence rec={rec} videoRef={video} time={cursor} onTime={setCursor} />
               {[...rec.runs].reverse().map((run) => (
                 <RunSection key={run.run_id} rec={rec} run={run} cursor={cursor} onSeek={seek} onChanged={setRec} />
               ))}
@@ -272,9 +279,10 @@ function GroundTruth({ rec, onSaved }: { rec: TestRecord; onSaved: (r: TestRecor
   );
 }
 
-function VideoEvidence({ rec, videoRef, onTime }: {
+function VideoEvidence({ rec, videoRef, time, onTime }: {
   rec: TestRecord;
   videoRef: React.RefObject<HTMLVideoElement | null>;
+  time: number | null;
   onTime: (t: number) => void;
 }) {
   const v = rec.video;
@@ -282,30 +290,170 @@ function VideoEvidence({ rec, videoRef, onTime }: {
     <section className={list.card} aria-labelledby="vid">
       <h2 id="vid">The video tested</h2>
       <p className={list.sub}>
-        The SHA-256 fingerprint identifies this exact file: anyone can hash their copy and compare. Changing even
-        one byte of the video changes the fingerprint.
+        Play the video, or click the score chart of any run, and the panel on the right follows it: what each model
+        scored at that moment and what it was looking at.
       </p>
       <div className={styles.videoGrid}>
         <div className={styles.player}>
           {v.available ? (
-            <video ref={videoRef} src={testVideoUrl(rec.test_id)} controls preload="metadata" onTimeUpdate={(e) => onTime(e.currentTarget.currentTime)} />
+            <video
+              ref={videoRef}
+              src={testVideoUrl(rec.test_id)}
+              controls
+              preload="metadata"
+              onTimeUpdate={(e) => onTime(e.currentTarget.currentTime)}
+              onSeeked={(e) => onTime(e.currentTarget.currentTime)}
+            />
           ) : (
             <p className={list.sub}>The video file is missing from the server.</p>
           )}
         </div>
-        <dl className={styles.facts}>
-          <div><dt>Original file</dt><dd className={styles.break}>{v.original_name}</dd></div>
-          <div><dt>Obtained by</dt><dd>{SOURCE[v.source_kind] ?? v.source_kind}</dd></div>
-          {rec.source_url && <div className={styles.wide}><dt>Source</dt><dd className={styles.break}><a href={rec.source_url} target="_blank" rel="noreferrer noopener">{rec.source_url}</a></dd></div>}
-          {rec.source_credit && <div><dt>Credit / licence</dt><dd>{rec.source_credit}</dd></div>}
-          <div><dt>Length</dt><dd className="mono">{fmtTime(v.duration_sec)}</dd></div>
-          <div><dt>Resolution</dt><dd className="mono">{v.width && v.height ? `${v.width}×${v.height}` : "—"}</dd></div>
-          <div><dt>Frame rate</dt><dd className="mono">{v.fps ? `${v.fps} fps` : "—"}</dd></div>
-          <div><dt>Size</dt><dd className="mono">{fmtBytes(v.bytes)}</dd></div>
-          <div className={styles.wide}><dt>SHA-256</dt><dd className={`mono ${styles.hash}`}>{v.sha256}</dd></div>
-        </dl>
+        <MomentPanel rec={rec} time={time ?? 0} />
       </div>
+
+      <h3 className={styles.h3}>File and fingerprint</h3>
+      <p className={list.hint}>
+        The SHA-256 fingerprint identifies this exact file: anyone can hash their copy and compare. Changing one byte
+        of the video changes the fingerprint.
+      </p>
+      <dl className={styles.facts}>
+        <div><dt>Original file</dt><dd className={styles.break}>{v.original_name}</dd></div>
+        <div><dt>Obtained by</dt><dd>{SOURCE[v.source_kind] ?? v.source_kind}</dd></div>
+        {rec.source_credit && <div><dt>Credit / licence</dt><dd>{rec.source_credit}</dd></div>}
+        <div><dt>Length</dt><dd className="mono">{fmtTime(v.duration_sec)}</dd></div>
+        <div><dt>Resolution</dt><dd className="mono">{v.width && v.height ? `${v.width}×${v.height}` : "—"}</dd></div>
+        <div><dt>Frame rate</dt><dd className="mono">{v.fps ? `${v.fps} fps` : "—"}</dd></div>
+        <div><dt>Size</dt><dd className="mono">{fmtBytes(v.bytes)}</dd></div>
+        {rec.source_url && <div className={styles.wide}><dt>Source</dt><dd className={styles.break}><a href={rec.source_url} target="_blank" rel="noreferrer noopener">{rec.source_url}</a></dd></div>}
+        <div className={styles.wide}><dt>SHA-256</dt><dd className={`mono ${styles.hash}`}>{v.sha256}</dd></div>
+      </dl>
     </section>
+  );
+}
+
+/** Beside the video: each run's score, decision and framing at the playback time. */
+function MomentPanel({ rec, time }: { rec: TestRecord; time: number }) {
+  const runs = [...rec.runs].reverse();
+  return (
+    <aside className={styles.moment} aria-live="polite" aria-label="Scores at the current moment">
+      <div className={styles.momentHead}>
+        <span className="label">At</span>
+        <b className={`mono ${styles.momentTime}`}>{fmtTime(time)}</b>
+      </div>
+      {runs.length === 0 && <p className={list.hint}>Run the test to see scores here.</p>}
+      {runs.map((run) => (
+        <MomentRun key={run.run_id} rec={rec} run={run} time={time} />
+      ))}
+    </aside>
+  );
+}
+
+function Meter({ label, value, alert, spike }: { label: string; value: number; alert: number; spike: number }) {
+  const level = value >= spike ? styles.mHot : value >= alert ? styles.mWarm : "";
+  return (
+    <div className={styles.meter}>
+      <div className={styles.meterHead}>
+        <span>{label}</span>
+        <b className="mono">{(value * 100).toFixed(1)}%</b>
+      </div>
+      <div className={styles.meterTrack} role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value * 100)} aria-label={label}>
+        <div className={`${styles.meterFill} ${level}`} style={{ width: `${Math.min(100, value * 100)}%` }} />
+        <i className={styles.meterAlert} style={{ left: `${alert * 100}%` }} title={`Alert threshold ${Math.round(alert * 100)}%`} />
+        <i className={styles.meterSpike} style={{ left: `${spike * 100}%` }} title={`Spike threshold ${Math.round(spike * 100)}%`} />
+      </div>
+    </div>
+  );
+}
+
+function MomentRun({ rec, run, time }: { rec: TestRecord; run: TestRun; time: number }) {
+  const i = windowAt(run.per_sample_log, time);
+  const s = i >= 0 ? run.per_sample_log[i] : null;
+  const mv = run.model_view;
+  const hasView = !!(mv?.available && i >= 0 && i < mv.count);
+  const st = run.settings;
+  let status: { text: string; cls: string };
+  if (!s) status = { text: "No window yet (the first one ends about 1 s in)", cls: "" };
+  else if (s.triggered) status = { text: `Incident open${s.trigger_reason ? ` (${s.trigger_reason})` : ""}`, cls: styles.sHot };
+  else status = { text: "No incident", cls: styles.sOk };
+  const framing = !s
+    ? null
+    : !s.suitable_for_model
+      ? { text: "People too small in frame: cannot start an alert", cls: styles.sWarn }
+      : s.global_motion
+        ? { text: "Camera shake / light change: cannot start an alert", cls: styles.sWarn }
+        : { text: `Framing usable${s.subject_area_frac != null ? `: subject ${(s.subject_area_frac * 100).toFixed(0)}% of frame` : ""}`, cls: "" };
+
+  return (
+    <div className={styles.momentRun}>
+      <div className={styles.momentRunHead}>
+        <b>{run.model.label}</b>
+        <span className={list.hint}>{s ? `window ending ${fmtTime(s.time_sec)}` : ""}</span>
+      </div>
+      <div className={styles.momentBody}>
+        <div className={styles.momentView}>
+          {hasView ? (
+            <div
+              className={styles.momentFrame}
+              role="img"
+              aria-label="Newest of the 16 frames the model saw in this window"
+              style={{ backgroundImage: `url("${testWindowUrl(rec.test_id, run.run_id, i)}")` }}
+            />
+          ) : (
+            <div className={styles.momentNoView}>{mv ? "—" : "Re-run to record frames"}</div>
+          )}
+          <span className={list.hint}>Model&rsquo;s view</span>
+        </div>
+        <div className={styles.momentMeters}>
+          <Meter label="Raw score" value={s?.raw_score ?? 0} alert={st.alert_threshold} spike={st.spike_threshold} />
+          <Meter label="Smoothed (last 4)" value={s?.smoothed_avg ?? 0} alert={st.alert_threshold} spike={st.spike_threshold} />
+        </div>
+      </div>
+      <p className={`${styles.momentStatus} ${status.cls}`}>{status.text}</p>
+      {framing && <p className={`${styles.momentFraming} ${framing.cls}`}>{framing.text}</p>}
+    </div>
+  );
+}
+
+/** The framing viewer from the Monitor tab, fed with this run's recorded windows. */
+function RunModelView({ rec, run }: { rec: TestRecord; run: TestRun }) {
+  const mv = run.model_view;
+  const [ctx, setCtx] = useState<RunContext | null>(null);
+  useEffect(() => {
+    if (!mv?.available) return;
+    const ctrl = new AbortController();
+    void fetchTestRunContext(rec.test_id, run.run_id, ctrl.signal).then((c) => {
+      if (!ctrl.signal.aborted) setCtx(c);
+    });
+    return () => ctrl.abort();
+  }, [rec.test_id, run.run_id, mv?.available]);
+
+  if (!mv?.available) {
+    return (
+      <p className={list.sub}>
+        This run was made before the model&rsquo;s frames were recorded. Run the test again to see exactly what the
+        model saw and how each frame was cropped.
+      </p>
+    );
+  }
+  const base = testViewBase(rec.test_id, run.run_id);
+  const threshold = Math.round(run.settings.alert_threshold * 100);
+  return (
+    <ModelView
+      key={run.run_id}
+      title="What the model saw"
+      emptyMessage="No windows were scored."
+      windows={run.per_sample_log.slice(0, mv.count).map((s, i) => ({
+        key: String(i),
+        url: testWindowUrl(rec.test_id, run.run_id, i),
+        explainPath: testExplainPath(rec.test_id, run.run_id, i),
+        crop: windowCrop(ctx, mv.id, i, base),
+        title: `Window ${i + 1}, ending ${fmtTime(s.time_sec)}`,
+        rawPct: s.raw_score * 100,
+        smoothedPct: s.smoothed_avg * 100,
+        threshold,
+        tags: windowTags({ suitable: s.suitable_for_model, global_motion: s.global_motion }),
+      }))}
+    />
   );
 }
 
@@ -390,6 +538,10 @@ function RunSection({ rec, run, cursor, onSeek, onChanged }: {
         cursor={cursor}
         onSeek={rec.video.available ? onSeek : undefined}
       />
+
+      <div className={`${styles.h3} ${styles.viewWrap} ${styles.noPrint}`}>
+        <RunModelView rec={rec} run={run} />
+      </div>
 
       <h3 className={styles.h3}>Alerts ({run.events.length})</h3>
       {run.events.length === 0 ? (

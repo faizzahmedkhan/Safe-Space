@@ -133,8 +133,13 @@ class StoreTests(unittest.TestCase):
         os.makedirs(rd)
         with open(os.path.join(rd, "event01.mp4"), "wb") as f:
             f.write(b"x")
-        self.bench.add_run(tid, self.run_record("r1", [ev(40, 50, clip="event01.mp4")]))
+        run = self.run_record("r1", [ev(40, 50, clip="event01.mp4")])
+        run["model_view"] = {"id": "20261208_120000_abcd1234", "count": 2}
+        self.bench.add_run(tid, run)
         g = self.bench.graded(self.bench.load(tid))
+        self.assertFalse(g["runs"][0]["model_view"]["available"])  # frames not on disk
+        os.makedirs(os.path.join(rd, "model_view", "20261208_120000_abcd1234"))
+        self.assertTrue(self.bench.graded(self.bench.load(tid))["runs"][0]["model_view"]["available"])
         self.assertEqual(g["runs"][0]["verdict"]["status"], "missed")
         self.assertTrue(g["runs"][0]["events"][0]["clip_available"])
         self.assertEqual(g["runs"][0]["stats"]["n_windows"], 2)

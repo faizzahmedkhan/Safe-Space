@@ -1827,6 +1827,8 @@ async def _tb_run(test_id: str, entry: ModelEntry, settings: dict, tester: str =
     thresholds = {**entry.thresholds, "spike_threshold": settings["spike_threshold"],
                   "alert_threshold": settings["alert_threshold"], "score_history_len": settings["history_len"]}
     add_log(f"Test '{rec['title']}': scoring with {entry.version}", kind="tests")
+    # The exact frames the model saw, kept with the run (never pruned with uploads).
+    recorder = RunRecorder(os.path.join(run_dir, "model_view"), keep=1, model_id=entry.id)
     started = time.time()
     try:
         events, per_sample_log, native_fps = await asyncio.to_thread(
@@ -1841,7 +1843,9 @@ async def _tb_run(test_id: str, entry: ModelEntry, settings: dict, tester: str =
             pad_seconds=settings["pad_seconds"],
             merge_gap_seconds=settings["merge_gap_seconds"],
             thresholds=thresholds,
+            on_window=recorder.add,
         )
+        recorder.finish()
     except Exception as e:
         shutil.rmtree(run_dir, ignore_errors=True)
         add_log(f"Test '{rec['title']}' failed: {e}", level="error", kind="tests")
@@ -1863,6 +1867,7 @@ async def _tb_run(test_id: str, entry: ModelEntry, settings: dict, tester: str =
     run = testbench.build_run(run_id=run_id, model=model, settings=settings, native_fps=native_fps,
                               events=clips, per_sample_log=per_sample_log, started=started,
                               finished=time.time(), device=str(device), tester=tester)
+    run["model_view"] = {"id": recorder.run_id, "count": recorder.count}
     rec = TESTS.add_run(test_id, run)
     add_log(f"Test '{rec['title']}': {len(clips)} event(s) with {entry.version}", kind="tests")
     return TESTS.graded(rec)
@@ -2052,6 +2057,61 @@ def delete_test(test_id: str):
         raise _tb_404()
     add_log(f"Test {test_id} deleted", kind="tests")
     return {"ok": True}
+
+
+def _tb_view(test_id: str, run_id: str):
+    """(root, model-view id, run) of a test run's recorded frames, or 404."""
+    rec = TESTS.load(test_id) if testbench.is_test_id(test_id) else None
+    run = next((r for r in (rec or {}).get("runs", []) if r["run_id"] == run_id), None)
+    mv = (run or {}).get("model_view") or {}
+    if not run or not mv.get("id"):
+        raise HTTPException(status_code=404, detail="This run has no recorded frames (re-run the test to record them).")
+    return os.path.join(TESTS.run_dir(test_id, run_id), "model_view"), mv["id"], run
+
+
+@app.get("/tests/{test_id}/runs/{run_id}/model-view/{index}.png")
+def test_view_window(test_id: str, run_id: str, index: int):
+    root, mv_id, _ = _tb_view(test_id, run_id)
+    path = run_window_path(root, mv_id, index)
+    if path is None:
+        raise _tb_404("Window")
+    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@app.get("/tests/{test_id}/runs/{run_id}/model-view/context.json")
+def test_view_context(test_id: str, run_id: str):
+    root, mv_id, _ = _tb_view(test_id, run_id)
+    ctx = run_context(root, mv_id)
+    if ctx is None:
+        raise _tb_404("Crop details")
+    return ctx
+
+
+@app.get("/tests/{test_id}/runs/{run_id}/model-view/{kind}/{n}.{ext}")
+def test_view_file(test_id: str, run_id: str, kind: str, n: int, ext: str):
+    root, mv_id, _ = _tb_view(test_id, run_id)
+    path = run_file_path(root, mv_id, kind, n)
+    if path is None or not path.endswith("." + ext):
+        raise _tb_404("Frame")
+    return FileResponse(path, media_type="image/jpeg" if ext == "jpg" else "image/png")
+
+
+@app.post("/tests/{test_id}/runs/{run_id}/model-view/{index}/explain")
+async def test_view_explain(test_id: str, run_id: str, index: int, model: Optional[str] = None):
+    """Grad-CAM, frame importance and what-if tests on one recorded window
+    (default: the model that scored this run)."""
+    root, mv_id, run = _tb_view(test_id, run_id)
+    path = run_window_path(root, mv_id, index)
+    if path is None:
+        raise _tb_404("Window")
+    if model is None:
+        model = run["model"].get("id")
+        if model not in MODELS.entries:
+            model = None
+    entry = _model_or_400(model)
+    with open(path, "rb") as f:
+        frames = load_strip(f.read())
+    return await _explain(("test", test_id, run_id, index), frames, entry)
 
 
 def _tb_file(path: Optional[str]) -> FileResponse:

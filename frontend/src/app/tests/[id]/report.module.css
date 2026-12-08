@@ -63,9 +63,175 @@
 
 .videoGrid {
   display: grid;
-  grid-template-columns: minmax(0, 1.7fr) minmax(320px, 1fr);
-  gap: 32px;
+  grid-template-columns: minmax(0, 1.65fr) minmax(380px, 1fr);
+  gap: 28px;
   align-items: start;
+}
+
+/* ---- beside the video: scores at the playback time */
+.moment {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.momentHead {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.momentTime {
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--navy);
+}
+
+.momentRun {
+  padding: 16px 18px;
+  border-radius: var(--r-md);
+  background: var(--canvas);
+  display: grid;
+  gap: 10px;
+}
+
+.momentRunHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 16px;
+  color: var(--navy);
+}
+
+.momentBody {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+}
+
+.momentView {
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+}
+
+.momentFrame,
+.momentNoView {
+  width: 132px;
+  height: 132px;
+  border-radius: var(--r-sm);
+  background-color: #0b1526;
+}
+
+.momentFrame {
+  /* the strip holds 16 frames side by side; show the newest (rightmost) */
+  background-size: 1600% 100%;
+  background-position: 100% 0;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+}
+
+.momentNoView {
+  display: grid;
+  place-items: center;
+  padding: 10px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--on-navy-muted);
+}
+
+.momentMeters {
+  display: grid;
+  gap: 12px;
+}
+
+.meter {
+  display: grid;
+  gap: 5px;
+}
+
+.meterHead {
+  display: flex;
+  justify-content: space-between;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.meterHead b {
+  font-size: 17px;
+  color: var(--navy);
+}
+
+.meterTrack {
+  position: relative;
+  height: 12px;
+  border-radius: 999px;
+  background: #dfe6f1;
+}
+
+.meterFill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.15s linear;
+}
+
+.mWarm {
+  background: var(--warn);
+}
+
+.mHot {
+  background: var(--crit);
+}
+
+.meterAlert,
+.meterSpike {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+}
+
+.meterAlert {
+  background: var(--warn);
+}
+
+.meterSpike {
+  background: var(--crit);
+}
+
+.momentStatus,
+.momentFraming {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--navy);
+}
+
+.momentFraming {
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.sOk {
+  color: var(--ok);
+}
+
+.sHot {
+  color: var(--crit-ink);
+}
+
+.sWarn {
+  color: var(--warn) !important;
+  font-weight: 600 !important;
+}
+
+.viewWrap {
+  min-width: 0;
 }
 
 .player video {
@@ -248,6 +414,9 @@
 }
 
 @media print {
+  .moment {
+    display: none;
+  }
   .noPrint {
     display: none !important;
   }

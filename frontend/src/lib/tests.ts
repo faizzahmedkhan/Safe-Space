@@ -1,4 +1,5 @@
 import { apiFetch, getApiUrl, withKey } from "@/lib/api";
+import type { RunContext } from "@/lib/models";
 
 /** Test bench: recorded test runs that can be shown as proof (see testbench.py). */
 
@@ -75,6 +76,8 @@ export type TestRun = {
   per_sample_log: Sample[];
   observations: string;
   verdict: Verdict;
+  /** The exact frames the model saw (runs made before this was recorded have none). */
+  model_view?: { id: string; count: number; available: boolean };
 };
 
 export type TestRecord = {
@@ -328,4 +331,43 @@ export function parseIntervalText(text: string): Interval[] {
 
 export function intervalText(list: Interval[]): string {
   return list.map((i) => `${fmtTime(i.start)}-${fmtTime(i.end)}`).join(", ");
+}
+
+// ------------------------------------------------------------------ what the model saw
+/** API path of a test run's recorded frames (also the crop explainer's `base`). */
+export function testViewBase(id: string, runId: string): string {
+  return `/tests/${cid(id)}/runs/${cid(runId)}/model-view`;
+}
+
+export function testWindowUrl(id: string, runId: string, index: number): string {
+  return withKey(`${getApiUrl()}${testViewBase(id, runId)}/${index}.png`);
+}
+
+export function testExplainPath(id: string, runId: string, index: number): string {
+  return `${testViewBase(id, runId)}/${index}/explain`;
+}
+
+export async function fetchTestRunContext(id: string, runId: string, signal?: AbortSignal): Promise<RunContext | null> {
+  try {
+    return (await apiFetch(`${testViewBase(id, runId)}/context.json`, { signal, timeoutMs: 15000 })).json();
+  } catch {
+    return null;
+  }
+}
+
+/** Index of the last window that had finished by time t (what the system knew then), or -1. */
+export function windowAt(samples: Sample[], t: number): number {
+  let lo = 0;
+  let hi = samples.length - 1;
+  let found = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (samples[mid].time_sec <= t + 0.04) {
+      found = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return found;
 }

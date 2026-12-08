@@ -188,12 +188,12 @@ function CropExplainer({ crop, frame, onFrame, stripUrl, frames }: Props & { cro
         <figure className={styles.full}>
           <div className={styles.fullFrame}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={runFrameUrl(crop.runId, note.frame, "frames")} alt={`Whole camera frame ${note.frame}`} />
+            <img src={runFrameUrl(crop.runId, note.frame, "frames", crop.base)} alt={`Whole camera frame ${note.frame}`} />
             {mask && note.has_mask && (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 className={styles.mask}
-                src={runFrameUrl(crop.runId, note.frame, "masks")}
+                src={runFrameUrl(crop.runId, note.frame, "masks", crop.base)}
                 alt="Motion mask: white where the picture changed"
               />
             )}
