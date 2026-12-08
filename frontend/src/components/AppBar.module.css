@@ -74,3 +74,8 @@
     padding: 8px 10px;
   }
 }
+
+.wide {
+  max-width: 1760px;
+  margin: 0 auto;
+}

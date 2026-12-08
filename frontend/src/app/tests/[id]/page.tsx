@@ -87,10 +87,10 @@ export default function TestDetailPage() {
   return (
     <>
       <div className={styles.noPrint}>
-        <AppBar active="tests" />
+        <AppBar active="tests" wide />
       </div>
       <div className="gutter">
-        <main className={`${list.main} wrap`}>
+        <main className={`${list.main} ${list.page}`}>
           <nav className={styles.noPrint}>
             <Link href="/tests" className={styles.back}>← All tests</Link>
           </nav>
@@ -115,8 +115,10 @@ export default function TestDetailPage() {
                 </div>
               </header>
 
-              <Overview rec={rec} />
-              <GroundTruth rec={rec} onSaved={setRec} />
+              <div className={styles.topGrid}>
+                <Overview rec={rec} />
+                <GroundTruth rec={rec} onSaved={setRec} />
+              </div>
               <VideoEvidence rec={rec} videoRef={video} onTime={setCursor} />
               {[...rec.runs].reverse().map((run) => (
                 <RunSection key={run.run_id} rec={rec} run={run} cursor={cursor} onSeek={seek} onChanged={setRec} />
@@ -352,25 +354,26 @@ function RunSection({ rec, run, cursor, onSeek, onChanged }: {
   return (
     <section id={`run-${run.run_id}`} className={`${list.card} ${styles.run}`} aria-labelledby={`h-${run.run_id}`}>
       <div className={list.cardHead}>
-        <div>
+        <div className={styles.runHead}>
           <h2 id={`h-${run.run_id}`}>Run: {run.model.label}</h2>
-          <p className={list.hint}>
+          <p className={styles.runMeta}>
             {fmtDate(run.created_at)}{run.tester ? ` · ${run.tester}` : ""} · <span className="mono">{run.run_id}</span>
           </p>
         </div>
         <button type="button" className={`btn btn-sm ${styles.noPrint}`} onClick={remove}>Delete run</button>
       </div>
 
-      <div className={`${styles.verdict} ${styles[`v_${v.status}`]}`}>
-        <Badge run={run} />
+      <div className={`${styles.verdict} ${styles[`v_${v.status}`]}`} role="status">
+        <span className={styles.verdictLabel}>{STATUS_TEXT[v.status]}</span>
         <span>{v.note}.</span>
       </div>
 
       <dl className={styles.tiles}>
         {tiles.map((t) => (
-          <div key={t.k} className={styles.tile} title={t.hint}>
+          <div key={t.k} className={styles.tile}>
             <dt>{t.k}</dt>
             <dd className="mono">{t.v}</dd>
+            {t.hint && <small>{t.hint}</small>}
           </div>
         ))}
       </dl>

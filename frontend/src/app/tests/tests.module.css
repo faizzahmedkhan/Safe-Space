@@ -1,72 +1,91 @@
+/* Test bench pages: wide layout, clear type scale.
+   Scale: page title 30/700 · section 22/700 · subsection 17/700 · body 15 · small 13 · caps label 12/700 */
+
+.page {
+  max-width: 1760px;
+  margin: 0 auto;
+}
+
 .main {
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  padding: 24px 0 48px;
+  gap: 24px;
+  padding: 28px 0 56px;
+  font-size: 15px;
+  line-height: 1.5;
 }
 
 .head {
   display: flex;
-  gap: 16px;
-  align-items: flex-start;
+  gap: 20px;
+  align-items: flex-end;
   justify-content: space-between;
   flex-wrap: wrap;
 }
 
 .title {
-  font-size: 24px;
+  font-size: 30px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.015em;
   color: var(--navy);
 }
 
 .lede {
-  margin-top: 6px;
+  margin-top: 8px;
+  font-size: 15px;
   color: var(--muted);
-  max-width: 85ch;
+  max-width: 95ch;
 }
 
 .error {
   color: var(--crit-ink);
   background: var(--crit-bg);
-  padding: 8px 12px;
+  padding: 10px 14px;
   border-radius: var(--r-sm);
+  font-size: 14px;
 }
 
 .card {
   background: var(--card);
   border-radius: var(--r-lg);
   box-shadow: var(--shadow);
-  padding: 20px;
+  padding: 28px 32px;
   min-width: 0;
 }
 
 .card h2 {
-  font-size: 16px;
+  font-size: 22px;
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: -0.01em;
   color: var(--navy);
 }
 
 .card h3 {
-  font-size: 14px;
+  font-size: 17px;
+  font-weight: 700;
   color: var(--navy);
 }
 
 .cardHead {
   display: flex;
-  gap: 12px;
-  align-items: center;
+  gap: 16px;
+  align-items: flex-start;
   justify-content: space-between;
   flex-wrap: wrap;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 
 .sub {
-  margin: 6px 0 14px;
-  font-size: 13px;
+  margin: 8px 0 18px;
+  font-size: 14px;
   color: var(--muted);
-  max-width: 85ch;
+  max-width: 100ch;
 }
 
 .hint {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 
@@ -82,24 +101,29 @@
 .table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .table th,
 .table td {
-  padding: 9px 10px;
+  padding: 12px 14px;
   text-align: left;
   border-bottom: 1px solid #e6ecf5;
-  vertical-align: top;
+  vertical-align: middle;
 }
 
 .table th {
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--muted);
-  font-weight: 600;
+  font-weight: 700;
   white-space: nowrap;
+  border-bottom: 2px solid #dbe3ef;
+}
+
+.table tbody tr:hover td {
+  background: #f8faff;
 }
 
 .table tbody tr:last-child td {
@@ -112,7 +136,8 @@
 }
 
 .testLink {
-  font-weight: 600;
+  font-weight: 700;
+  font-size: 15px;
   text-decoration: none;
 }
 
@@ -131,10 +156,10 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 9px;
+  padding: 4px 11px;
   border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 700;
   white-space: nowrap;
   background: var(--canvas);
   color: var(--navy);
@@ -160,21 +185,21 @@
 /* ---- filters & forms */
 .filters {
   display: flex;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
 .filters input,
 .filters select,
-.fieldset input:not([type="file"]),
+.fieldset input:not([type="file"]):not([type="checkbox"]),
 .fieldset select,
 .fieldset textarea,
 .field input,
 .field select,
 .field textarea {
   font: inherit;
-  font-size: 13px;
-  padding: 7px 9px;
+  font-size: 15px;
+  padding: 9px 12px;
   border: 1px solid var(--outline);
   border-radius: var(--r-sm);
   background: var(--card);
@@ -182,42 +207,49 @@
   min-width: 0;
 }
 
+.filters input {
+  min-width: 260px;
+}
+
 .fieldset {
   border: 0;
   padding: 0;
-  margin: 0 0 18px;
+  margin: 0 0 24px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .fieldset legend {
-  margin-bottom: 8px;
+  margin-bottom: 10px;
   padding: 0;
+  font-size: 12px;
 }
 
 .field {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--muted);
 }
 
 .field textarea {
   resize: vertical;
+  font-weight: 400;
 }
 
 .grid2 {
   display: grid;
   grid-template-columns: 2fr 1fr;
-  gap: 12px;
+  gap: 16px;
 }
 
 .grid3 {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: 16px;
 }
 
 .segment {
@@ -231,8 +263,9 @@
 
 .segment button {
   font: inherit;
-  font-size: 13px;
-  padding: 8px 14px;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 9px 16px;
   border: 0;
   background: var(--card);
   color: var(--muted);
@@ -249,12 +282,15 @@
 
 .actions {
   display: flex;
-  gap: 10px;
+  gap: 12px;
   align-items: center;
   flex-wrap: wrap;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 860px) {
+  .card {
+    padding: 20px;
+  }
   .grid2,
   .grid3 {
     grid-template-columns: 1fr;

@@ -53,9 +53,9 @@ export default function TestsPage() {
 
   return (
     <>
-      <AppBar active="tests" />
+      <AppBar active="tests" wide />
       <div className="gutter">
-        <main className={`${styles.main} wrap`}>
+        <main className={`${styles.main} ${styles.page}`}>
           <header className={styles.head}>
             <div>
               <h1 className={styles.title}>Test bench</h1>

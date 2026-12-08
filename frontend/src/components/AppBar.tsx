@@ -6,13 +6,15 @@ type Props = {
   backend?: { state: "online" | "offline" | "unauthorized" };
   watcherAgeMs?: number | null;
   modelVersion?: string | null;
+  /** Use the wide page width (Tests pages). */
+  wide?: boolean;
 };
 
-export default function AppBar({ active, backend, watcherAgeMs, modelVersion }: Props) {
+export default function AppBar({ active, backend, watcherAgeMs, modelVersion, wide }: Props) {
   const online = backend?.state === "online";
   return (
     <header className={`${styles.bar} gutter`}>
-      <div className={`${styles.inner} wrap`}>
+      <div className={`${styles.inner} ${wide ? styles.wide : "wrap"}`}>
         <Link href="/" className={styles.logo}>
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="M12 2.5 4 5.5v6c0 5 3.3 8.6 8 10 4.7-1.4 8-5 8-10v-6l-8-3Z" fill="#4d86ff" />

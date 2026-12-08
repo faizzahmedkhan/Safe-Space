@@ -5,11 +5,11 @@
 .legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 18px;
-  margin: 0 0 6px;
+  gap: 8px 24px;
+  margin: 0 0 10px;
   padding: 0;
   list-style: none;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--muted);
 }
 
@@ -40,11 +40,11 @@
 
 .grid { stroke: #e3e9f3; stroke-width: 1; }
 .axis { stroke: var(--outline); stroke-width: 1; }
-.tick { font-size: 11px; fill: var(--muted); font-family: var(--font-mono), ui-monospace, monospace; }
-.laneLabel { font-size: 10.5px; fill: var(--muted); font-weight: 600; }
+.tick { font-size: 13px; fill: var(--muted); font-family: var(--font-mono), ui-monospace, monospace; }
+.laneLabel { font-size: 13px; fill: var(--navy); font-weight: 600; }
 
-.raw { fill: none; stroke: #8fa3c4; stroke-width: 1.25; stroke-linejoin: round; }
-.smooth { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.raw { fill: none; stroke: #8fa3c4; stroke-width: 1.5; stroke-linejoin: round; }
+.smooth { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; }
 .spikeLine { stroke: var(--crit); stroke-width: 1.25; stroke-dasharray: 5 4; }
 .alertLine { stroke: var(--warn); stroke-width: 1.25; stroke-dasharray: 5 4; }
 
@@ -63,12 +63,12 @@
   top: 28px;
   transform: translateX(-50%);
   display: grid;
-  gap: 2px;
-  padding: 8px 10px;
+  gap: 3px;
+  padding: 10px 12px;
   background: var(--navy);
   color: #fff;
   border-radius: var(--r-md);
-  font-size: 12px;
+  font-size: 13px;
   pointer-events: none;
   white-space: nowrap;
   box-shadow: var(--shadow-tile);
@@ -76,7 +76,7 @@
 
 .tipHint {
   color: var(--on-navy-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 @media print {
