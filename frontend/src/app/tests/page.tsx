@@ -6,6 +6,8 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "re
 import AppBar from "@/components/AppBar";
 import { useModels } from "@/components/useModels";
 import {
+  CATEGORIES,
+  EXPECTED,
   STATUS_TEXT,
   createTest,
   fetchSourceVideos,
@@ -69,7 +71,7 @@ export default function TestsPage() {
           </header>
 
           {error && <p className={styles.error}>{error}</p>}
-          {showForm && <NewTestForm categories={data?.categories ?? {}} expected={data?.expected} />}
+          {showForm && <NewTestForm />}
 
           {data && data.by_model.length > 0 && (
             <section className={styles.card} aria-labelledby="by-model">
@@ -126,7 +128,7 @@ export default function TestsPage() {
                 />
                 <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category">
                   <option value="">All categories</option>
-                  {Object.entries(data?.categories ?? {}).map(([k, v]) => (
+                  {Object.entries(CATEGORIES).map(([k, v]) => (
                     <option key={k} value={k}>{v}</option>
                   ))}
                 </select>
@@ -160,8 +162,8 @@ export default function TestsPage() {
                           </Link>
                           {t.tester && <span className={styles.muted}> · {t.tester}</span>}
                         </td>
-                        <td>{data.categories[t.category] ?? t.category}</td>
-                        <td>{data.expected[t.expected] ?? t.expected}</td>
+                        <td>{CATEGORIES[t.category] ?? t.category}</td>
+                        <td>{EXPECTED[t.expected] ?? t.expected}</td>
                         <td>
                           <div className={styles.chips}>
                             {t.runs.length === 0 && <span className={styles.muted}>not run</span>}
@@ -187,7 +189,7 @@ export default function TestsPage() {
   );
 }
 
-function NewTestForm({ categories, expected }: { categories: Record<string, string>; expected?: Record<Expected, string> }) {
+function NewTestForm() {
   const router = useRouter();
   const models = useModels();
   const [sourceKind, setSourceKind] = useState<"upload" | "youtube" | "server">("upload");
@@ -327,7 +329,7 @@ function NewTestForm({ categories, expected }: { categories: Record<string, stri
           <label className={styles.field}>
             <span>Category</span>
             <select value={category} onChange={(e) => setCategory(e.target.value)}>
-              {Object.entries(categories).map(([k, v]) => (
+              {Object.entries(CATEGORIES).map(([k, v]) => (
                 <option key={k} value={k}>{v}</option>
               ))}
             </select>
@@ -336,7 +338,7 @@ function NewTestForm({ categories, expected }: { categories: Record<string, stri
         <div className={styles.segment} role="radiogroup" aria-label="Expected outcome">
           {(["alert", "none", "explore"] as Expected[]).map((k) => (
             <button key={k} type="button" role="radio" aria-checked={exp === k} className={exp === k ? styles.segOn : ""} onClick={() => setExp(k)}>
-              {expected?.[k] ?? k}
+              {EXPECTED[k]}
             </button>
           ))}
         </div>

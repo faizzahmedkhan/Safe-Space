@@ -7,6 +7,8 @@ import AppBar from "@/components/AppBar";
 import ScoreTimeline from "@/components/ScoreTimeline";
 import { useModels } from "@/components/useModels";
 import {
+  CATEGORIES,
+  EXPECTED,
   STATUS_TEXT,
   deleteRun,
   deleteTest,
@@ -28,21 +30,6 @@ import {
 import list from "../tests.module.css";
 import styles from "./report.module.css";
 
-const CATEGORIES: Record<string, string> = {
-  real_fight: "Real fight",
-  staged_fight: "Staged fight",
-  crowd: "Crowd, normal",
-  close_contact: "Close contact, normal (hugs, play)",
-  normal: "Normal activity",
-  animals: "Animals",
-  accident: "Accident / fall",
-  other: "Other",
-};
-const EXPECTED: Record<Expected, string> = {
-  alert: "Should alert",
-  none: "Should stay quiet",
-  explore: "Exploratory (no expectation)",
-};
 const SOURCE: Record<string, string> = { upload: "Uploaded file", youtube: "YouTube download", server: "Copied from Calibration uploads" };
 
 const pct = (v: number | null | undefined, d = 0) => (v == null ? "—" : `${(v * 100).toFixed(d)}%`);

@@ -172,6 +172,24 @@ export type RunOptions = {
 
 export type VideoSource = { file: File } | { youtubeUrl: string } | { serverVideo: string };
 
+/** Same keys as testbench.CATEGORIES / EXPECTED on the backend (which validates them). */
+export const CATEGORIES: Record<string, string> = {
+  real_fight: "Real fight",
+  staged_fight: "Staged fight",
+  crowd: "Crowd, normal",
+  close_contact: "Close contact, normal (hugs, play)",
+  normal: "Normal activity",
+  animals: "Animals",
+  accident: "Accident / fall",
+  other: "Other",
+};
+
+export const EXPECTED: Record<Expected, string> = {
+  alert: "Should alert",
+  none: "Should stay quiet",
+  explore: "Exploratory (no expectation)",
+};
+
 export const STATUS_TEXT: Record<Status, string> = {
   detected: "Detected",
   missed: "Missed",
