@@ -142,6 +142,8 @@ and drops live cameras. If `uvicorn` is not found, the virtual environment is no
   `kaggle_pipeline/out/index/thumbs.zip`; it is not in git, so set
   `SAFESPACE_EVAL_THUMBS=<path to thumbs.zip>` in `.env` if yours is elsewhere. The page
   works without thumbnails.
+- **Tests** (`/tests`): the test bench. Record a test (a video plus what should happen in
+  it), run it with any model, and keep the result as proof. See [Test bench](#test-bench).
 
 ### Troubleshooting
 
@@ -226,6 +228,31 @@ that limit). It never deletes evidence of incidents that are still recording/pro
 files that were copied into `data/safe` or `data/unsafe`, or files younger than 10 minutes.
 Alerts whose clip was pruned keep their record with `evidence_pruned: true` and no
 `evidence_url`.
+
+### Test bench
+
+The Tests page keeps a permanent record of every test, so results can be shown to others.
+A test is a video (uploaded, downloaded from YouTube, or picked from Calibration uploads)
+plus its ground truth: the category, whether it should alert, the seconds where violence
+happens, and a description written before the result is seen. Each run of a test stores:
+
+- the input: original file name, source URL and credit, size, resolution, frame rate,
+  length and the video's SHA-256 fingerprint;
+- the system under test: model, weights hash, every threshold, the app's git commit, the
+  device and how long scoring took;
+- the output: each alert (with its cut clip), the score of every scored window and summary
+  numbers;
+- a reviewer's observations.
+
+Verdicts (detected, missed, false alarm, correctly quiet, or observed for exploratory tests)
+are worked out when a test is read, so correcting the ground truth re-grades every run. An
+alert counts as a detection only if it overlaps the marked violent seconds. Run a test again
+with another model to compare them; every run is kept. Each test page prints as a report
+(Print / save as PDF) and downloads as JSON.
+
+Records live in `testbench/<test_id>/` (`test.json`, the video and each run's clips). The
+folder is outside `uploads/`, so retention never deletes it, and it is not in git. Set
+`SAFESPACE_TESTBENCH_DIR` to keep it elsewhere.
 
 ### How incidents work
 
@@ -320,6 +347,13 @@ $env:SAFESPACE_MODEL = "safespace_bullying_model_ft_<timestamp>.pth"
 | POST   | `/analyze/video`                    | Upload a recording; get would_alert / safe verdict     |
 | POST   | `/analyze/evidence/{filename}`      | Re-analyze a saved evidence clip                       |
 | POST   | `/review/label-evidence/{filename}` | Copy clip to `data/safe` or `data/unsafe` for training |
+| GET    | `/tests`                            | All tests, each run's verdict, totals per model        |
+| POST   | `/tests`                            | Create a test from a video and run it once             |
+| GET    | `/tests/{id}`                       | Full test record with verdicts and window scores       |
+| PATCH  | `/tests/{id}`                       | Edit ground truth / description (runs are re-graded)   |
+| POST   | `/tests/{id}/runs`                  | Run the test again (another model or thresholds)       |
+| PATCH  | `/tests/{id}/runs/{run_id}`         | Save a reviewer's observations                         |
+| DELETE | `/tests/{id}` / `/tests/{id}/runs/{run_id}` | Delete a test or one run                       |
 
 ## Notes for Windows users
 

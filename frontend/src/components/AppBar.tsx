@@ -2,7 +2,7 @@ import Link from "next/link";
 import styles from "./AppBar.module.css";
 
 type Props = {
-  active: "monitor" | "calibration" | "evaluation";
+  active: "monitor" | "calibration" | "evaluation" | "tests";
   backend?: { state: "online" | "offline" | "unauthorized" };
   watcherAgeMs?: number | null;
   modelVersion?: string | null;
@@ -29,6 +29,9 @@ export default function AppBar({ active, backend, watcherAgeMs, modelVersion }: 
           </Link>
           <Link href="/evaluation" aria-current={active === "evaluation" ? "page" : undefined}>
             Evaluation
+          </Link>
+          <Link href="/tests" aria-current={active === "tests" ? "page" : undefined}>
+            Tests
           </Link>
         </nav>
         {backend && (

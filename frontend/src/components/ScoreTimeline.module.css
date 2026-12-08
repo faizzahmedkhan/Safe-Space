@@ -1,0 +1,84 @@
+.wrap {
+  position: relative;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend span {
+  display: inline-block;
+  width: 18px;
+  height: 0;
+  border-top: 2px solid;
+}
+
+.swSmooth { border-color: var(--accent) !important; border-top-width: 3px !important; }
+.swRaw { border-color: #8fa3c4 !important; }
+.swSpike { border-color: var(--crit) !important; border-top-style: dashed !important; }
+.swAlert { border-color: var(--warn) !important; border-top-style: dashed !important; }
+
+.svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+}
+
+.grid { stroke: #e3e9f3; stroke-width: 1; }
+.axis { stroke: var(--outline); stroke-width: 1; }
+.tick { font-size: 11px; fill: var(--muted); font-family: var(--font-mono), ui-monospace, monospace; }
+.laneLabel { font-size: 10.5px; fill: var(--muted); font-weight: 600; }
+
+.raw { fill: none; stroke: #8fa3c4; stroke-width: 1.25; stroke-linejoin: round; }
+.smooth { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.spikeLine { stroke: var(--crit); stroke-width: 1.25; stroke-dasharray: 5 4; }
+.alertLine { stroke: var(--warn); stroke-width: 1.25; stroke-dasharray: 5 4; }
+
+.gtBand { fill: var(--warn); opacity: 0.08; }
+.laneBg { fill: var(--canvas); }
+.gt { fill: var(--warn); }
+.ev { fill: var(--crit); }
+.unusable { fill: #9aa7ba; }
+
+.cursor { stroke: var(--navy); stroke-width: 1.5; }
+.hoverLine { stroke: var(--navy); stroke-width: 1; opacity: 0.45; }
+.hoverDot { fill: var(--accent); stroke: #fff; stroke-width: 2; }
+
+.tip {
+  position: absolute;
+  top: 28px;
+  transform: translateX(-50%);
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  background: var(--navy);
+  color: #fff;
+  border-radius: var(--r-md);
+  font-size: 12px;
+  pointer-events: none;
+  white-space: nowrap;
+  box-shadow: var(--shadow-tile);
+}
+
+.tipHint {
+  color: var(--on-navy-muted);
+  font-size: 11px;
+}
+
+@media print {
+  .tip, .hoverLine, .hoverDot, .cursor { display: none; }
+}

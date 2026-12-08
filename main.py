@@ -53,6 +53,8 @@ from validators import (
 )
 from video_analyze import analyze_video_file
 from video_calibration import cut_clip, process_video
+import testbench
+from testbench import TestBench
 
 # ==========================================
 # LOGGING (file + console).  add_log() below still feeds the dashboard feed.
@@ -1615,6 +1617,45 @@ def _yt_match_filter(info_dict, *, incomplete=False):
     return None
 
 
+async def _download_youtube(url: str, out_dir: str, prefix: str, kind: str) -> str:
+    """Download one video (size/length capped, TLS verified) into out_dir as
+    <prefix>_<id>.<ext>.  Raises RuntimeError with a readable reason."""
+    add_log(f"Downloading YouTube video: {url}", kind=kind)
+    ydl_opts = {
+        'format': 'best[ext=mp4]/bestvideo[ext=mp4]+bestaudio[ext=m4a]/best',
+        'outtmpl': os.path.join(out_dir, f'{prefix}_%(id)s.%(ext)s'),
+        'merge_output_format': 'mp4',
+        'quiet': True,
+        'noplaylist': True,
+        # F2: TLS verification stays ON; bound size and duration.
+        'max_filesize': 500 * 1024 * 1024,
+        'match_filter': _yt_match_filter,
+    }
+
+    def download() -> str:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=True)
+            if info is None:
+                raise RuntimeError("Download rejected (video too long, too large or unavailable).")
+            target = ydl.prepare_filename(info)
+            if os.path.exists(target):
+                return target
+            mp4_target = os.path.splitext(target)[0] + '.mp4'
+            if os.path.exists(mp4_target):
+                return mp4_target
+            base = os.path.basename(target).split('.')[0]
+            for f in os.listdir(out_dir):
+                if base in f:
+                    return os.path.join(out_dir, f)
+            raise RuntimeError("Download rejected (video too long, too large or unavailable).")
+
+    try:
+        return await asyncio.to_thread(download)
+    except Exception as e:
+        add_log(f"YouTube download failed: {e}", level="error", kind=kind)
+        raise RuntimeError(str(e)) from e
+
+
 @app.post("/calibration/run")
 async def run_calibration(
     video_file: Optional[UploadFile] = File(None),
@@ -1644,38 +1685,9 @@ async def run_calibration(
         if not re.match(r"^https?://[^\s]+$", youtube_url.strip(), re.I):
             raise HTTPException(status_code=400, detail="youtube_url must be an http(s) URL.")
         youtube_url = youtube_url.strip()
-        add_log(f"Downloading YouTube video: {youtube_url}", kind="calibration")
-        ydl_opts = {
-            'format': 'best[ext=mp4]/bestvideo[ext=mp4]+bestaudio[ext=m4a]/best',
-            'outtmpl': os.path.join(CALIBRATION_DIR, f'yt_{stamp}_%(id)s.%(ext)s'),
-            'merge_output_format': 'mp4',
-            'quiet': True,
-            'noplaylist': True,
-            # F2: TLS verification stays ON; bound size and duration.
-            'max_filesize': 500 * 1024 * 1024,
-            'match_filter': _yt_match_filter,
-        }
         try:
-            # Need to run yt-dlp in a thread to avoid blocking event loop
-            def download_yt():
-                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                    info = ydl.extract_info(youtube_url, download=True)
-                    if info is None:
-                        raise RuntimeError("Download rejected (video too long, too large or unavailable).")
-                    target = ydl.prepare_filename(info)
-                    if os.path.exists(target):
-                        return target
-                    mp4_target = os.path.splitext(target)[0] + '.mp4'
-                    if os.path.exists(mp4_target):
-                        return mp4_target
-                    base = os.path.basename(target).split('.')[0]
-                    for f in os.listdir(CALIBRATION_DIR):
-                        if base in f:
-                            return os.path.join(CALIBRATION_DIR, f)
-                    raise RuntimeError("Download rejected (video too long, too large or unavailable).")
-            video_path = await asyncio.to_thread(download_yt)
-        except Exception as e:
-            add_log(f"YouTube download failed: {e}", level="error", kind="calibration")
+            video_path = await _download_youtube(youtube_url, CALIBRATION_DIR, f"yt_{stamp}", kind="calibration")
+        except RuntimeError as e:
             raise HTTPException(status_code=400, detail=f"YouTube download failed: {e}")
     else:
         name = os.path.basename(video_file.filename or "clip.mp4")
@@ -1758,3 +1770,306 @@ def get_calibration_clip(filename: str):
             "Cache-Control": "no-cache",
         },
     )
+
+
+# ---------------------------------------------------------------- test bench
+# Recorded test runs that can be shown as proof: the video, its ground truth,
+# the exact model and settings, and every scored window.  Lives outside
+# uploads/ so retention never deletes it.  See testbench.py.
+TESTBENCH_DIR = os.environ.get("SAFESPACE_TESTBENCH_DIR", "testbench")
+TESTS = TestBench(TESTBENCH_DIR)
+
+
+def _tb_404(what: str = "Test") -> HTTPException:
+    return HTTPException(status_code=404, detail=f"{what} not found.")
+
+
+def _tb_settings(entry: ModelEntry, target_fps: float, spike: Optional[float], alert: Optional[float],
+                 history: Optional[int], pad: float, merge: float) -> dict:
+    t = entry.thresholds
+    s = {
+        "target_fps": float(target_fps),
+        "spike_threshold": float(t["spike_threshold"] if spike is None else spike),
+        "alert_threshold": float(t["alert_threshold"] if alert is None else alert),
+        "history_len": int(t["score_history_len"] if history is None else history),
+        "pad_seconds": float(pad),
+        "merge_gap_seconds": float(merge),
+        "suitable_fraction": float(t.get("suitable_fraction", 0.5)),
+    }
+    if not (1.0 <= s["target_fps"] <= 60.0):
+        raise HTTPException(status_code=400, detail="target_fps must be between 1 and 60.")
+    for k in ("spike_threshold", "alert_threshold"):
+        if not (0.0 < s[k] <= 1.0):
+            raise HTTPException(status_code=400, detail=f"{k} must be in (0, 1].")
+    if not (1 <= s["history_len"] <= 20):
+        raise HTTPException(status_code=400, detail="history_len must be between 1 and 20.")
+    if not (0 <= s["pad_seconds"] <= 30 and 0 <= s["merge_gap_seconds"] <= 30):
+        raise HTTPException(status_code=400, detail="pad and merge gap must be 0-30 s.")
+    s["overrides"] = [k for k, v in (("spike_threshold", spike), ("alert_threshold", alert),
+                                       ("history_len", history)) if v is not None]
+    return s
+
+
+async def _tb_run(test_id: str, entry: ModelEntry, settings: dict, tester: str = "") -> dict:
+    """Score the test's video with one model and append the run."""
+    rec = TESTS.load(test_id)
+    if rec is None:
+        raise _tb_404()
+    video_path = TESTS.video_path(rec)
+    if not os.path.isfile(video_path):
+        raise HTTPException(status_code=410, detail="The test's video file is missing.")
+    run_id = base_id = testbench.new_id(entry.id)
+    n = 2
+    while os.path.exists(TESTS.run_dir(test_id, run_id)):
+        run_id, n = f"{base_id}-{n}", n + 1
+    run_dir = TESTS.run_dir(test_id, run_id)
+    os.makedirs(run_dir)
+    thresholds = {**entry.thresholds, "spike_threshold": settings["spike_threshold"],
+                  "alert_threshold": settings["alert_threshold"], "score_history_len": settings["history_len"]}
+    add_log(f"Test '{rec['title']}': scoring with {entry.version}", kind="tests")
+    started = time.time()
+    try:
+        events, per_sample_log, native_fps = await asyncio.to_thread(
+            process_video,
+            video_path,
+            entry.model,
+            device,
+            target_fps=settings["target_fps"],
+            spike_threshold=settings["spike_threshold"],
+            alert_threshold=settings["alert_threshold"],
+            history_len=settings["history_len"],
+            pad_seconds=settings["pad_seconds"],
+            merge_gap_seconds=settings["merge_gap_seconds"],
+            thresholds=thresholds,
+        )
+    except Exception as e:
+        shutil.rmtree(run_dir, ignore_errors=True)
+        add_log(f"Test '{rec['title']}' failed: {e}", level="error", kind="tests")
+        raise HTTPException(status_code=500, detail=f"Processing failed: {e}")
+    clips = []
+    for i, (s, e, peak, trig) in enumerate(events, 1):
+        name = f"event{i:02d}_{trig}_{s:.1f}s-{e:.1f}s.mp4"
+        ev = {"start_sec": round(s, 2), "end_sec": round(e, 2), "peak_score": round(peak, 4),
+              "trigger": trig, "clip": None}
+        try:
+            await asyncio.to_thread(cut_clip, video_path, os.path.join(run_dir, name), s, e)
+            ev["clip"] = name
+        except Exception as exc:
+            add_log(f"Test clip failed for {s:.1f}s-{e:.1f}s: {exc}", level="error", kind="tests")
+        clips.append(ev)
+    info = entry.info
+    model = {"id": entry.id, "label": entry.label, "version": entry.version, "name": info.get("name"),
+             "sha256_12": info.get("sha256_12"), "file": os.path.basename(info.get("path") or "")}
+    run = testbench.build_run(run_id=run_id, model=model, settings=settings, native_fps=native_fps,
+                              events=clips, per_sample_log=per_sample_log, started=started,
+                              finished=time.time(), device=str(device), tester=tester)
+    rec = TESTS.add_run(test_id, run)
+    add_log(f"Test '{rec['title']}': {len(clips)} event(s) with {entry.version}", kind="tests")
+    return TESTS.graded(rec)
+
+
+def _tb_source_videos() -> list:
+    """Videos already on the server (calibration uploads) that can become tests."""
+    out = []
+    for d in (CALIBRATION_DIR, os.path.join(CALIBRATION_DIR, "inputs")):
+        if not os.path.isdir(d):
+            continue
+        for name in os.listdir(d):
+            p = os.path.join(d, name)
+            if os.path.isfile(p) and is_video_filename(name) and is_clip_filename(name) and "_event" not in name:
+                st = os.stat(p)
+                out.append({"name": name, "bytes": st.st_size, "mtime": st.st_mtime})
+    return sorted(out, key=lambda v: -v["mtime"])
+
+
+@app.get("/tests")
+def list_tests():
+    return TESTS.summaries()
+
+
+@app.get("/tests/source-videos")
+def list_test_source_videos():
+    return {"videos": _tb_source_videos()}
+
+
+@app.post("/tests")
+async def create_test(
+    title: str = Form(...),
+    category: str = Form("other"),
+    expected: str = Form("explore"),
+    ground_truth: Optional[str] = Form(None),
+    description: Optional[str] = Form(None),
+    tester: Optional[str] = Form(None),
+    source_url: Optional[str] = Form(None),
+    source_credit: Optional[str] = Form(None),
+    video_file: Optional[UploadFile] = File(None),
+    youtube_url: Optional[str] = Form(None),
+    server_video: Optional[str] = Form(None),
+    model: Optional[str] = Form(None),
+    target_fps: float = Form(CAMERA_TARGET_FPS),
+    spike_threshold: Optional[float] = Form(None),
+    alert_threshold: Optional[float] = Form(None),
+    history_len: Optional[int] = Form(None),
+    pad_seconds: float = Form(2.0),
+    merge_gap_seconds: float = Form(1.5),
+):
+    """Create a test from an upload, a YouTube URL or a video already on the
+    server, then run it once with the chosen model."""
+    entry = _model_or_400(model)
+    settings = _tb_settings(entry, target_fps, spike_threshold, alert_threshold, history_len,
+                            pad_seconds, merge_gap_seconds)
+    try:
+        meta = testbench.clean_meta({
+            "title": title, "category": category, "expected": expected, "ground_truth": ground_truth,
+            "description": description, "tester": tester, "source_url": source_url,
+            "source_credit": source_credit,
+        })
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    sources = sum(bool(x) for x in (video_file, youtube_url, server_video))
+    if sources != 1:
+        raise HTTPException(status_code=400, detail="Give exactly one video: a file, a YouTube URL or a server video.")
+
+    tmp_dir = tempfile.mkdtemp(prefix="tb_", dir=TESTBENCH_DIR)
+    try:
+        if video_file:
+            name = os.path.basename(video_file.filename or "clip.mp4")
+            if not is_video_filename(name):
+                raise HTTPException(status_code=400, detail="Upload an mp4/avi/mov/mkv/webm video.")
+            path = os.path.join(tmp_dir, "upload" + os.path.splitext(name)[1].lower())
+            await _save_upload(video_file, path)
+            kind, move = "upload", True
+        elif youtube_url:
+            youtube_url = youtube_url.strip()
+            if not re.match(r"^https?://[^\s]+$", youtube_url, re.I):
+                raise HTTPException(status_code=400, detail="youtube_url must be an http(s) URL.")
+            try:
+                path = await _download_youtube(youtube_url, tmp_dir, "yt", kind="tests")
+            except RuntimeError as e:
+                raise HTTPException(status_code=400, detail=f"YouTube download failed: {e}")
+            name, kind, move = os.path.basename(path), "youtube", True
+            if not meta["source_url"]:
+                meta["source_url"] = youtube_url
+        else:
+            if not is_clip_filename(server_video) or server_video not in {v["name"] for v in _tb_source_videos()}:
+                raise HTTPException(status_code=404, detail="That server video was not found.")
+            name = server_video
+            path = next(p for p in (os.path.join(CALIBRATION_DIR, name), os.path.join(CALIBRATION_DIR, "inputs", name))
+                        if os.path.isfile(p))
+            kind, move = "server", False
+        try:
+            rec = await asyncio.to_thread(TESTS.create, meta, path, name, source_kind=kind, move=move)
+        except ValueError as e:  # e.g. ground truth past the end of the video
+            raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+    add_log(f"Test created: {rec['test_id']} ({rec['title']})", kind="tests")
+    return await _tb_run(rec["test_id"], entry, settings, tester=meta.get("tester", ""))
+
+
+@app.get("/tests/{test_id}")
+def get_test(test_id: str):
+    rec = TESTS.load(test_id)
+    if rec is None:
+        raise _tb_404()
+    return TESTS.graded(rec)
+
+
+class TestMetaUpdate(BaseModel):
+    title: Optional[str] = None
+    category: Optional[str] = None
+    expected: Optional[str] = None
+    ground_truth: Optional[list] = None
+    description: Optional[str] = None
+    tester: Optional[str] = None
+    source_url: Optional[str] = None
+    source_credit: Optional[str] = None
+
+
+@app.patch("/tests/{test_id}")
+def update_test(test_id: str, body: TestMetaUpdate):
+    fields = body.model_dump(exclude_unset=True) if hasattr(body, "model_dump") else body.dict(exclude_unset=True)
+    try:
+        rec = TESTS.update_meta(test_id, fields)
+    except KeyError:
+        raise _tb_404()
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return TESTS.graded(rec)
+
+
+@app.post("/tests/{test_id}/runs")
+async def rerun_test(
+    test_id: str,
+    model: Optional[str] = Form(None),
+    tester: Optional[str] = Form(None),
+    target_fps: float = Form(CAMERA_TARGET_FPS),
+    spike_threshold: Optional[float] = Form(None),
+    alert_threshold: Optional[float] = Form(None),
+    history_len: Optional[int] = Form(None),
+    pad_seconds: float = Form(2.0),
+    merge_gap_seconds: float = Form(1.5),
+):
+    """Score the same video again (another model, or other thresholds)."""
+    if TESTS.load(test_id) is None:
+        raise _tb_404()
+    entry = _model_or_400(model)
+    settings = _tb_settings(entry, target_fps, spike_threshold, alert_threshold, history_len,
+                            pad_seconds, merge_gap_seconds)
+    return await _tb_run(test_id, entry, settings, tester=(tester or "").strip()[:200])
+
+
+class RunNotes(BaseModel):
+    observations: str = Field("", max_length=4000)
+
+
+@app.patch("/tests/{test_id}/runs/{run_id}")
+def update_test_run(test_id: str, run_id: str, body: RunNotes):
+    try:
+        rec = TESTS.update_run(test_id, run_id, body.observations)
+    except KeyError:
+        raise _tb_404("Run")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return TESTS.graded(rec)
+
+
+@app.delete("/tests/{test_id}/runs/{run_id}")
+def delete_test_run(test_id: str, run_id: str):
+    try:
+        rec = TESTS.delete_run(test_id, run_id)
+    except (KeyError, ValueError):
+        raise _tb_404("Run")
+    add_log(f"Test {test_id}: run {run_id} deleted", kind="tests")
+    return TESTS.graded(rec)
+
+
+@app.delete("/tests/{test_id}")
+def delete_test(test_id: str):
+    try:
+        TESTS.delete(test_id)
+    except (KeyError, ValueError):
+        raise _tb_404()
+    add_log(f"Test {test_id} deleted", kind="tests")
+    return {"ok": True}
+
+
+def _tb_file(path: Optional[str]) -> FileResponse:
+    if not path or not os.path.isfile(path):
+        raise _tb_404("File")
+    return FileResponse(path, media_type="video/mp4", headers={"Accept-Ranges": "bytes", "Cache-Control": "no-cache"})
+
+
+@app.api_route("/tests/{test_id}/video", methods=["GET", "HEAD"])
+def get_test_video(test_id: str):
+    rec = TESTS.load(test_id)
+    if rec is None:
+        raise _tb_404()
+    return _tb_file(TESTS.video_path(rec))
+
+
+@app.api_route("/tests/{test_id}/runs/{run_id}/clips/{name}", methods=["GET", "HEAD"])
+def get_test_clip(test_id: str, run_id: str, name: str):
+    if not testbench.is_test_id(test_id) or not testbench.is_test_id(run_id):
+        raise _tb_404("File")
+    return _tb_file(TESTS.clip_path(test_id, run_id, name))

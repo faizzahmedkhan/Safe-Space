@@ -29,3 +29,6 @@ data/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Test bench records and videos (kept locally; see testbench.py)
+testbench/
