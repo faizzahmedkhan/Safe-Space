@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSCameraUsageDescription</key>
+  <string>SafeSpace watches the camera you choose to detect fights and bullying. Video stays on this computer.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>SafeSpace connects to phone and network cameras on your Wi-Fi.</string>
+</dict>
+</plist>

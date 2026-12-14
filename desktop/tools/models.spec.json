@@ -1,0 +1,15 @@
+{
+  "models": [
+    {
+      "id": "crowd_relaxed",
+      "label": "Crowd model, relaxed framing",
+      "source": "../../safespace_crowd_r3d_20261128.pth",
+      "version_suffix": "+crowd_relaxed",
+      "thresholds": {
+        "alert_threshold": 0.6,
+        "spike_threshold": 0.9,
+        "suitable_fraction": 0.25
+      }
+    }
+  ]
+}

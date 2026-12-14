@@ -1,0 +1,17 @@
+# Engine build environment for the desktop app (Python 3.10+).
+# Separate from ../../requirements.txt on purpose: no yt-dlp, and torch >= 2.10
+# (older torch has CVE-2026-24747 in the weights_only loader).
+# Tested on 13 Dec 2026 with: torch 2.15.0, torchvision 0.29.2, fastapi 0.168.0,
+# uvicorn 0.56.0, numpy 2.5.5, safetensors 0.8.0, cryptography 51.0.1, pyinstaller 6.22.3.
+torch>=2.10
+torchvision>=0.25
+fastapi>=0.128
+uvicorn>=0.39
+numpy>=2.0
+opencv-python>=4.10
+imageio-ffmpeg>=0.6
+pydantic>=2.12
+python-multipart>=0.0.20
+safetensors>=0.5
+cryptography>=44
+pyinstaller>=6.10

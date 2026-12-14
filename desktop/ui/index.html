@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SafeSpace</title>
+  <link rel="stylesheet" href="style.css" />
+  <!--
+    Temporary dashboard for the desktop app.  It proves the shell, engine,
+    cameras and alerts work end to end.  Replace it with the Next.js
+    dashboard once that is final (see desktop/README.md, "Switching to the
+    Next.js dashboard").
+  -->
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="mark" aria-hidden="true"></span>SafeSpace</div>
+    <div class="status" id="engine-status"><span class="dot"></span><span class="text">Starting engine...</span></div>
+  </header>
+
+  <div class="banner hidden" id="banner">
+    <span id="banner-text"></span>
+    <button id="banner-restart" class="btn">Restart engine</button>
+  </div>
+
+  <main class="layout">
+    <section class="panel cameras">
+      <div class="panel-head">
+        <h2>Cameras</h2>
+        <span class="muted" id="capacity"></span>
+      </div>
+      <div class="grid" id="camera-grid"></div>
+      <form class="add-camera" id="add-camera">
+        <h3>Add camera</h3>
+        <div class="row">
+          <label>Name <input id="cam-name" required maxlength="40" placeholder="Hallway" /></label>
+          <label>Source
+            <select id="cam-source">
+              <option value="webcam">Webcam on this computer</option>
+              <option value="phone">Phone (IP Webcam app)</option>
+            </select>
+          </label>
+        </div>
+        <div class="row" id="webcam-fields">
+          <label>Webcam number <input id="cam-index" type="number" min="0" value="0" /></label>
+        </div>
+        <div class="row hidden" id="phone-fields">
+          <label>Phone IP <input id="cam-ip" placeholder="192.168.1.20" /></label>
+          <label>Port <input id="cam-port" type="number" min="1" max="65535" value="8080" /></label>
+        </div>
+        <div class="row">
+          <button class="btn primary" type="submit">Connect</button>
+          <span class="muted" id="add-msg"></span>
+        </div>
+      </form>
+    </section>
+
+    <section class="panel alerts">
+      <div class="panel-head">
+        <h2>Alerts</h2>
+        <span class="muted" id="alert-count"></span>
+      </div>
+      <ul class="alert-list" id="alert-list"></ul>
+      <div class="player hidden" id="player">
+        <video id="player-video" controls></video>
+        <div class="row">
+          <span id="player-title"></span>
+          <button class="btn" data-label="unsafe" id="btn-confirm">Confirm incident</button>
+          <button class="btn" data-label="safe" id="btn-false">False alarm</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel hardware">
+      <div class="panel-head">
+        <h2>This computer</h2>
+        <button class="btn" id="hw-run">Run hardware check</button>
+      </div>
+      <p id="hw-text" class="muted">Not checked yet.</p>
+      <p class="muted small" id="data-dir"></p>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

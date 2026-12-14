@@ -7,6 +7,7 @@ context.md
 
 # Virtual Environment & Python Cache
 .venv/
+.venv-desktop/
 __pycache__/
 *.pyc
 

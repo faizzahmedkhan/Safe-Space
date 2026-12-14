@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "resources": {
+      "../engine/dist/safespace-engine/": "engine/",
+      "../models/": "models/"
+    }
+  }
+}

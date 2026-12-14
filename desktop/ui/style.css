@@ -1,0 +1,103 @@
+/* Colours and fonts follow the Penpot design: dark navy, blue actions, teal
+   brand, green safe, amber warning, red only for incidents. */
+:root {
+  color-scheme: dark;
+  --bg: #0b1220;
+  --surface: #121b2e;
+  --surface-2: #18233a;
+  --line: #24324f;
+  --text: #e6ecf7;
+  --muted: #8b9ab8;
+  --action: #5b8cff;
+  --brand: #2ec4b6;
+  --safe: #3ecf8e;
+  --warn: #f5b74a;
+  --danger: #ff5d6c;
+  --radius: 10px;
+  --ui: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --head: "Manrope", var(--ui);
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--text); font: 14px/1.45 var(--ui); }
+h2, h3 { font-family: var(--head); margin: 0; }
+h2 { font-size: 16px; }
+h3 { font-size: 14px; margin-bottom: 8px; }
+.hidden { display: none !important; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+
+.topbar {
+  display: flex; align-items: center; gap: 24px;
+  padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--surface);
+}
+.brand { display: flex; align-items: center; gap: 10px; font: 700 17px var(--head); }
+.mark { width: 22px; height: 22px; border-radius: 6px; background: var(--brand); }
+.status { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.status .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); }
+.status.ready .dot { background: var(--safe); }
+.status.failed .dot { background: var(--danger); }
+.model { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--muted); }
+
+select, input {
+  background: var(--surface-2); color: var(--text); border: 1px solid var(--line);
+  border-radius: 8px; padding: 7px 10px; font: inherit;
+}
+select {
+  appearance: none; -webkit-appearance: none; padding-right: 28px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%;
+  background-size: 5px 5px; background-repeat: no-repeat;
+}
+label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; }
+.model { flex-direction: row; font-size: 13px; }
+
+.btn {
+  background: var(--surface-2); color: var(--text); border: 1px solid var(--line);
+  border-radius: 8px; padding: 7px 14px; font: 600 13px var(--ui); cursor: pointer;
+}
+.btn:hover { border-color: var(--action); }
+.btn.primary { background: var(--action); border-color: var(--action); color: #fff; }
+.btn.danger { color: var(--danger); }
+
+.banner {
+  display: flex; align-items: center; gap: 16px; padding: 10px 20px;
+  background: rgba(255, 93, 108, 0.12); border-bottom: 1px solid var(--danger);
+}
+
+.layout {
+  display: grid; gap: 16px; padding: 16px 20px;
+  grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr);
+  grid-template-areas: "cameras alerts" "cameras hardware";
+}
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.cameras { grid-area: cameras; }
+.alerts { grid-area: alerts; }
+.hardware { grid-area: hardware; }
+
+.grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.cam { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.cam.alerting { border-color: var(--danger); }
+.cam img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: #05080f; }
+.cam .meta { display: flex; align-items: center; gap: 8px; padding: 10px 12px; }
+.cam .name { font-weight: 600; }
+.cam .score { margin-left: auto; font-family: var(--mono); color: var(--muted); }
+.cam .actions { display: flex; gap: 8px; padding: 0 12px 12px; }
+.empty { color: var(--muted); padding: 24px; text-align: center; border: 1px dashed var(--line); border-radius: var(--radius); }
+
+.add-camera { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.row { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+
+.alert-list { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow: auto; }
+.alert-list li {
+  display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 8px; margin-bottom: 8px; cursor: pointer;
+}
+.alert-list li:hover { border-color: var(--action); }
+.alert-list .cam-id { font-weight: 600; }
+.alert-list .conf { font-family: var(--mono); color: var(--danger); text-align: right; }
+.alert-list .when { color: var(--muted); font-family: var(--mono); font-size: 12px; }
+.player video { width: 100%; border-radius: 8px; background: #000; margin-top: 8px; }

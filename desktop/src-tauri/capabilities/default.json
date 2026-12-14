@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "What the dashboard window may do: core APIs and notifications only.",
+  "windows": ["main"],
+  "permissions": ["core:default", "notification:default"]
+}
