@@ -28,6 +28,9 @@ MODEL_CHOICES: List[Tuple] = [
     ),
 ]
 
+# Active at startup when SAFESPACE_MODEL does not say otherwise.
+DEFAULT_MODEL_ID = "crowd_relaxed"
+
 
 @dataclass(frozen=True)
 class ModelEntry:
@@ -84,6 +87,8 @@ class ModelRegistry:
             self.entries["custom"] = ModelEntry("custom", info["name"], model, info)
             default_id = "custom"
 
+        if default_id is None and DEFAULT_MODEL_ID in self.entries:
+            default_id = DEFAULT_MODEL_ID
         self.active_id: str = default_id or next(iter(self.entries))
 
     @property

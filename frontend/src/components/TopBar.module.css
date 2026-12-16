@@ -1,0 +1,101 @@
+/* Charcoal in both themes, so the bar sets its own colours. */
+.bar {
+  --text: #f7f7f8;
+  --text-2: #c9ccd2;
+  --accent: #8fb6ff;
+  --green-text: #62d99b;
+  --amber-text: #ffc861;
+  --hover: rgba(255, 255, 255, 0.08);
+  position: relative;
+  z-index: 2;
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 58px;
+  padding: 0 14px 0 20px;
+  border-bottom: 1px solid #454a53;
+  background: #25282d;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-right: 36px;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  text-decoration: none;
+}
+.brand svg {
+  color: #fff;
+}
+.nav {
+  align-self: stretch;
+  display: flex;
+  gap: 28px;
+}
+.nav a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-weight: 600;
+  text-decoration: none;
+}
+.nav a:hover,
+.nav a[aria-current] {
+  color: var(--text);
+}
+.nav a[aria-current]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 3px;
+  background: #fff;
+}
+.count {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--action);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+.summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+  padding-right: 10px;
+  color: var(--green-text);
+  font-size: 14px;
+  font-weight: 550;
+}
+.summary[data-tone="warn"] {
+  color: var(--amber-text);
+}
+.summary[data-tone="idle"] {
+  color: var(--text-2);
+}
+.settings {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: none;
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 600;
+}
+.settings:hover {
+  background: var(--hover);
+  color: var(--text);
+}

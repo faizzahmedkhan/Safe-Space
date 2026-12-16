@@ -16,13 +16,15 @@ from datetime import datetime
 from typing import Optional
 from urllib.parse import parse_qs
 
+import cv2
 import torch
 import yt_dlp
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
+from activity import ActivityLog
 from bridge_ctl import ensure_lan_bridge
 from camera import CameraStream, diagnose_http_camera
 from clip_sampler import window_coverage
@@ -109,8 +111,10 @@ MAX_YT_DURATION_S = 15 * 60
 # applies Kinetics mean/std normalization (see inference_core.preprocess_clip).
 
 ALERTS_FILE = "alerts.json"
+ACTIVITY_FILE = "activity.jsonl"
 CAMERAS_CONFIG_FILE = "cameras_config.json"
 EVIDENCE_DIR = "evidence"
+POSTER_DIR = os.path.join(EVIDENCE_DIR, "posters")  # one still per clip
 UPLOADS_DIR = "uploads"
 MODEL_VIEW_DIR = os.path.join(UPLOADS_DIR, "model_view")  # frames shown to the model
 DATA_SAFE = os.path.join("data", "safe")
@@ -129,6 +133,7 @@ alert_log: list = []
 # and request threads; every mutation + persist happens under this lock.
 alert_lock = threading.RLock()
 system_logs: deque = deque(maxlen=MAX_LOGS)
+activity = ActivityLog(ACTIVITY_FILE)  # what the customer sees; system_logs is for developers
 _stop_evt = threading.Event()
 
 
@@ -210,6 +215,62 @@ os.makedirs(DATA_SAFE, exist_ok=True)
 os.makedirs(DATA_UNSAFE, exist_ok=True)
 
 
+# ---- clip reviews ----
+# The verdict is stored on the alert.  The clip is also copied into data/ so
+# train.py can learn from it later.
+VERDICT_DIRS = {"false_alarm": DATA_SAFE, "confirmed": DATA_UNSAFE}
+
+
+def _clip_name(alert: dict) -> str:
+    return os.path.basename(alert.get("evidence_file") or "")
+
+
+def _camera_label(camera_id: str) -> str:
+    slot = cameras.get(camera_id)
+    return (slot["config"].get("label") if slot else None) or camera_id
+
+
+def _backfill_reviews() -> None:
+    """Clips labelled before verdicts were stored on the alert: read the label
+    back from the folder the clip was copied to."""
+    changed = False
+    with alert_lock:
+        for a in alert_log:
+            name = _clip_name(a)
+            if "review" in a or not name:
+                continue
+            found = [v for v, d in VERDICT_DIRS.items() if os.path.isfile(os.path.join(d, name))]
+            if len(found) == 1:
+                a["review"] = {"verdict": found[0], "at": None}
+                changed = True
+        if changed:
+            _save_alerts_atomic(alert_log, ALERTS_FILE)
+
+
+def _apply_verdict(name: str, verdict: Optional[str]) -> Optional[dict]:
+    """Store (or, with None, clear) the verdict and keep exactly one training
+    copy of the clip, in the matching folder."""
+    src = os.path.join(EVIDENCE_DIR, name)
+    have_clip = os.path.isfile(src)
+    dests = {v: os.path.join(d, name) for v, d in VERDICT_DIRS.items()}
+    if verdict and have_clip:
+        shutil.copy2(src, dests[verdict])
+    for v, dest in dests.items():
+        # With the original gone, a training copy may be the last one: keep it.
+        if v != verdict and have_clip:
+            _silent_remove(dest)
+    review = {"verdict": verdict, "at": _stamp()} if verdict else None
+    with alert_lock:
+        for a in alert_log:
+            if _clip_name(a) == name:
+                a["review"] = review
+        _save_alerts_atomic(alert_log, ALERTS_FILE)
+    return review
+
+
+_backfill_reviews()
+
+
 # ==========================================
 # 2. EVIDENCE TRANSCODE WORKER (E1)
 # ==========================================
@@ -226,6 +287,14 @@ def _set_alert_status(path: str, status: str) -> None:
         _save_alerts_atomic(alert_log, ALERTS_FILE)
 
 
+def _note_clip(path: str, ok: bool) -> None:
+    name = os.path.basename(path)
+    with alert_lock:
+        alert = next((a for a in alert_log if _clip_name(a) == name), {})
+        camera_id, label = alert.get("camera_id"), alert.get("camera_label")
+    activity.add("clip_saved" if ok else "clip_failed", clip=name, camera_id=camera_id, camera=label or camera_id)
+
+
 def _transcode_worker() -> None:
     while True:
         path = _transcode_q.get()
@@ -237,6 +306,7 @@ def _transcode_worker() -> None:
             logger.error("Transcode crashed for %s: %s", path, e)
             ok = False
         _set_alert_status(path, "ready" if ok else "failed")
+        _note_clip(path, ok)
         add_log(
             f"Evidence {os.path.basename(path)} " + ("ready." if ok else "could not be transcoded (status failed)."),
             level="info" if ok else "error",
@@ -251,6 +321,7 @@ def _on_recording_finished(camera_id: str, path: str, ok: bool) -> None:
         _transcode_q.put(path)
     else:
         _set_alert_status(path, "failed")
+        _note_clip(path, False)
         add_log(f"[{camera_id}] Evidence file {os.path.basename(path)} could not be written.", level="error", kind="recording")
 
 
@@ -326,6 +397,7 @@ def _new_camera_slot(camera_id: str, label: str = "") -> dict:
         "last_coverage_warn": 0.0,
         "last_persist": 0.0,
         "manual_stop": False,
+        "was_connected": False,
         "lock": threading.Lock(),   # serialises connect/restart vs. the reconnect supervisor
         "health": {"offline": False, "frozen": False, "degraded": False, "stale": False},
     }
@@ -394,6 +466,7 @@ else:
     for _camera_id, _cfg in _persisted_cameras.items():
         slot = _new_camera_slot(_camera_id, label=_cfg.get("label", _camera_id))
         slot["config"] = {**_default_camera_config(), **_cfg}
+        slot["was_connected"] = True
         cameras[_camera_id] = slot
 
         _src = _saved_source(slot)
@@ -425,6 +498,7 @@ def _incident_open(camera_id: str, slot: dict, ev: dict, scene: dict) -> None:
     recording = stream.start_recording(filename)
     alert = {
         "camera_id": camera_id,
+        "camera_label": _camera_label(camera_id),
         "timestamp": timestamp,
         "confidence": round(ev["confidence"] * 100, 1),
         "trigger": ev["trigger"],
@@ -444,6 +518,7 @@ def _incident_open(camera_id: str, slot: dict, ev: dict, scene: dict) -> None:
         _save_alerts_atomic(alert_log, ALERTS_FILE)
     slot["incident_alert"] = alert
     slot["last_persist"] = time.monotonic()
+    activity.add("incident_detected", camera_id=camera_id, camera=alert["camera_label"], clip=_clip_name(alert))
     add_log(
         f"[{camera_id}] INCIDENT OPEN ({ev['trigger']}): physical altercation detected "
         f"({alert['confidence']:.1f}%). "
@@ -503,7 +578,7 @@ def _reset_slot_state(camera_id: str, slot: dict, reason: str, warmup: int) -> N
     """Camera generation changed (restart / frame gap / failure) or the camera
     was lost: forget score history, re-warm. An open incident is closed only on
     a restart or a lost camera; a brief gap keeps it open (see IncidentTracker.reset)."""
-    keep = reason not in ("restart", "camera_lost", "model_change")
+    keep = reason not in ("restart", "camera_lost", "model_change", "shutdown", "camera_removed", "disconnect")
     if reason in ("restart", "disconnect"):
         slot["model_view"].clear()  # never show another source's frames
     events = slot["tracker"].reset(time.monotonic(), reason=reason, keep_incident=keep)
@@ -709,15 +784,19 @@ def _watchdog_tick(state: dict) -> None:
         offline = stream.offline_since is not None
         if offline and not h["offline"]:
             add_log(f"[{camera_id}] Camera OFFLINE since {stream.get_offline_since_iso()}.", level="error", kind="camera")
+            activity.add("camera_offline", camera_id=camera_id, camera=_camera_label(camera_id))
         elif not offline and h["offline"]:
             add_log(f"[{camera_id}] Camera back online.", kind="camera")
+            activity.add("camera_online", camera_id=camera_id, camera=_camera_label(camera_id))
         h["offline"] = offline
 
         frozen = bool(stream.frozen) and stream.is_active()
         if frozen and not h["frozen"]:
             add_log(f"[{camera_id}] Camera FROZEN: the same image has repeated for several seconds.", level="error", kind="camera")
+            activity.add("camera_frozen", camera_id=camera_id, camera=_camera_label(camera_id))
         elif not frozen and h["frozen"]:
             add_log(f"[{camera_id}] Camera no longer frozen.", kind="camera")
+            activity.add("camera_unfrozen", camera_id=camera_id, camera=_camera_label(camera_id))
         h["frozen"] = frozen
 
         degraded = bool(stream.degraded) and stream.is_active()
@@ -726,8 +805,10 @@ def _watchdog_tick(state: dict) -> None:
                 f"[{camera_id}] Camera DEGRADED ({stream.get_actual_fps()} fps). Alerts are suppressed until it recovers.",
                 level="warning", kind="camera",
             )
+            activity.add("camera_slow", camera_id=camera_id, camera=_camera_label(camera_id))
         elif not degraded and h["degraded"]:
             add_log(f"[{camera_id}] Camera frame rate recovered.", kind="camera")
+            activity.add("camera_recovered", camera_id=camera_id, camera=_camera_label(camera_id))
         h["degraded"] = degraded
 
         fage = stream.get_last_frame_age_ms()
@@ -804,6 +885,8 @@ def run_retention() -> dict:
     }
     if removed["evidence"]:
         gone = set(removed["evidence"])
+        for name in gone:
+            _silent_remove(_poster_path(name))
         with alert_lock:
             for a in alert_log:
                 if os.path.basename(a.get("evidence_file") or "") in gone:
@@ -838,6 +921,7 @@ _bg_threads: list = []
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     asyncio.create_task(ai_watcher())
+    activity.add("monitoring_started", cameras=len(cameras))
     for target, name in (
         (_transcode_worker, "transcode"),
         (_watchdog_loop, "watchdog"),
@@ -850,9 +934,15 @@ async def lifespan(app: FastAPI):
     yield
     logger.info("Shutting down SafeSpace...")
     _stop_evt.set()
-    _transcode_q.put(None)
-    for slot in cameras.values():
+    for camera_id, slot in cameras.items():
+        _reset_slot_state(camera_id, slot, "shutdown", WARMUP_RESTART)
         slot["stream"].stop()
+    # Let open recordings finish; the next start converts them for playback.
+    deadline = time.monotonic() + 8.0
+    for camera_id, slot in cameras.items():
+        if not slot["stream"].wait_for_recording(max(0.1, deadline - time.monotonic())):
+            logger.warning("[%s] Recording was still being written at shutdown.", camera_id)
+    _transcode_q.put(None)
 
 
 app = FastAPI(title="SafeSpace AI Backend", lifespan=lifespan)
@@ -971,6 +1061,10 @@ def _alert_with_url(alert: dict) -> dict:
     out["evidence_url"] = (
         f"/evidence/{name}" if name and not alert.get("evidence_pruned") else None
     )
+    out["clip"] = name
+    out["clip_available"] = bool(name) and os.path.isfile(os.path.join(EVIDENCE_DIR, name))
+    out["camera_label"] = alert.get("camera_label") or _camera_label(alert.get("camera_id") or "")
+    out.setdefault("review", None)
     return out
 
 
@@ -1030,6 +1124,10 @@ def _camera_status_payload(camera_id: str, slot: dict) -> dict:
         "effective_stride_s": slot.get("effective_stride_s"),
         "generation": stream.get_generation(),
         "incident_active": tracker.active,
+        "incident_clip": _clip_name(slot["incident_alert"]) if slot.get("incident_alert") else None,
+        "source": config.get("source") or "none",
+        "last_source": config.get("last_source"),
+        "device_index": config.get("device_index") or 0,
     }
 
 
@@ -1238,6 +1336,7 @@ def create_camera(body: CameraCreateRequest):
 
 @app.delete("/cameras/{camera_id}")
 def delete_camera(camera_id: str):
+    label = _camera_label(camera_id)
     with _cameras_lock:
         slot = cameras.pop(camera_id, None)
     if slot is None:
@@ -1247,7 +1346,42 @@ def delete_camera(camera_id: str):
     _rebalance_evidence_budgets()
     _save_cameras_config()
     add_log(f"[{camera_id}] Camera removed.", kind="camera")
+    if slot["was_connected"]:  # a first connect that failed is not news
+        activity.add("camera_removed", camera_id=camera_id, camera=label)
     return {"ok": True}
+
+
+class CameraRenameRequest(BaseModel):
+    label: str = Field(..., min_length=1, max_length=60)
+
+
+@app.patch("/cameras/{camera_id}")
+def rename_camera(camera_id: str, body: CameraRenameRequest):
+    slot = get_camera_or_404(camera_id)
+    label = body.label.strip()
+    if not label:
+        raise HTTPException(status_code=400, detail="The camera needs a name.")
+    old = _camera_label(camera_id)
+    if label != old:
+        slot["config"]["label"] = label
+        _save_cameras_config()
+        activity.add("camera_renamed", camera_id=camera_id, camera=label, previous=old)
+    return {"ok": True, "camera_id": camera_id, "label": label}
+
+
+@app.post("/cameras/{camera_id}/reconnect")
+def reconnect_camera(camera_id: str):
+    """Start a camera again with the settings it was last connected with."""
+    cfg = dict(get_camera_or_404(camera_id)["config"])
+    source = cfg.get("source") if cfg.get("source") in ("webcam", "phone") else cfg.get("last_source")
+    if source == "webcam":
+        return camera_connect_webcam(camera_id, WebcamConnectRequest(device_index=cfg.get("device_index") or 0))
+    if cfg.get("ip"):
+        return camera_connect(camera_id, CameraConnectRequest(
+            ip=cfg["ip"], port=cfg.get("port") or 8080, path=cfg.get("path") or "/video",
+            wifi_name=cfg.get("wifi_name") or "",
+        ))
+    raise HTTPException(status_code=400, detail="This camera has never been connected.")
 
 
 @app.get("/cameras/{camera_id}/status")
@@ -1351,7 +1485,9 @@ def camera_connect(camera_id: str, body: CameraConnectRequest):
         )
 
     time.sleep(0.5)
+    slot["was_connected"] = True
     add_log(f"[{camera_id}] Camera connected successfully" + (" via LAN bridge." if used_bridge else "."), kind="camera")
+    activity.add("camera_connected", camera_id=camera_id, camera=_camera_label(camera_id))
     return {
         "ok": True,
         "camera_id": camera_id,
@@ -1386,7 +1522,9 @@ def camera_connect_webcam(camera_id: str, body: WebcamConnectRequest = WebcamCon
         raise HTTPException(status_code=400, detail=error or "Could not open webcam.")
 
     time.sleep(0.3)
+    slot["was_connected"] = True
     add_log(f"[{camera_id}] Webcam connected.", kind="camera")
+    activity.add("camera_connected", camera_id=camera_id, camera=_camera_label(camera_id))
     return {
         "ok": True,
         "camera_id": camera_id,
@@ -1403,9 +1541,12 @@ def camera_disconnect(camera_id: str):
     _reset_slot_state(camera_id, slot, "disconnect", WARMUP_RESTART)
     slot["stream"].stop()
     slot["stream"].offline_since = None
-    slot["config"] = {**slot["config"], "stream_url": None, "capture_url": None, "source": "none"}
+    cfg = slot["config"]
+    last = cfg.get("source") if cfg.get("source") in ("webcam", "phone") else cfg.get("last_source")
+    slot["config"] = {**cfg, "stream_url": None, "capture_url": None, "source": "none", "last_source": last}
     _save_cameras_config()
     add_log(f"[{camera_id}] Camera disconnected by operator.", kind="camera")
+    activity.add("camera_disconnected", camera_id=camera_id, camera=_camera_label(camera_id))
     return {"ok": True, "camera_id": camera_id, "camera_active": False}
 
 
@@ -1487,9 +1628,9 @@ def label_evidence(filename: str, body: LabelEvidenceRequest):
     if not os.path.isfile(src):
         raise HTTPException(status_code=404, detail="Evidence file not found.")
 
-    dest_dir = DATA_SAFE if label == "safe" else DATA_UNSAFE
-    dest = os.path.join(dest_dir, safe_name)
-    shutil.copy2(src, dest)
+    verdict = "false_alarm" if label == "safe" else "confirmed"
+    dest = os.path.join(VERDICT_DIRS[verdict], safe_name)
+    _apply_verdict(safe_name, verdict)
     add_log(f"Labeled {safe_name} as {label} → {dest}", kind="review")
     return {
         "ok": True,
@@ -1503,11 +1644,53 @@ def label_evidence(filename: str, body: LabelEvidenceRequest):
     }
 
 
+class ReviewRequest(BaseModel):
+    verdict: Optional[str] = Field(None, description="'confirmed', 'false_alarm', or null to clear it")
+
+
+@app.post("/alerts/{clip}/review")
+def review_alert(clip: str, body: ReviewRequest):
+    """The customer's answer to "was this a real incident?"."""
+    if body.verdict is not None and body.verdict not in VERDICT_DIRS:
+        raise HTTPException(status_code=400, detail="verdict must be 'confirmed', 'false_alarm' or null.")
+    with alert_lock:
+        alert = next((dict(a) for a in alert_log if clip and _clip_name(a) == clip), None)
+    if alert is None:
+        raise HTTPException(status_code=404, detail="Incident not found.")
+    if body.verdict and alert.get("status") in ("recording", "processing"):
+        raise HTTPException(status_code=409, detail="The clip is still being saved. Try again in a moment.")
+    review = _apply_verdict(clip, body.verdict)
+    if (alert.get("review") or {}).get("verdict") != body.verdict:
+        activity.add(
+            "incident_reviewed", verdict=body.verdict or "cleared", clip=clip,
+            camera_id=alert.get("camera_id"), camera=alert.get("camera_label") or alert.get("camera_id"),
+        )
+    return {"ok": True, "clip": clip, "review": review}
+
+
+@app.get("/activity")
+def get_activity(limit: int = Query(200, ge=1, le=500), before: Optional[int] = None):
+    return {"recent": activity.recent(limit, before)}
+
+
+@app.get("/storage")
+def get_storage():
+    """How much room the clips take and how long they are kept."""
+    max_mb, max_days = retention_budgets()["evidence"]
+    total = count = 0
+    with os.scandir(EVIDENCE_DIR) as it:
+        for e in it:
+            if e.is_file() and e.name.endswith(".mp4"):
+                total += e.stat().st_size
+                count += 1
+    return {"clips": count, "used_mb": round(total / 1024 / 1024, 1), "max_mb": max_mb, "max_days": max_days}
+
+
 @app.get("/alerts")
-def get_alerts(camera_id: Optional[str] = None):
+def get_alerts(camera_id: Optional[str] = None, limit: int = Query(20, ge=1, le=MAX_ALERTS)):
     with alert_lock:  # snapshot: the watcher mutates open incidents in place
         entries = [dict(a) for a in alert_log if camera_id is None or a.get("camera_id") == camera_id]
-    recent = [_alert_with_url(a) for a in entries[-20:]]
+    recent = [_alert_with_url(a) for a in entries[-limit:]]
     return {
         "total_alerts": len(entries),
         "recent": list(reversed(recent)),
@@ -1542,6 +1725,56 @@ def get_evidence(filename: str):
             "Cache-Control": "no-cache",
         },
     )
+
+
+def _poster_path(name: str) -> str:
+    return os.path.join(POSTER_DIR, os.path.splitext(name)[0] + ".jpg")
+
+
+def _make_poster(src: str, dest: str) -> bool:
+    """Save one still from the middle of the clip (the start is lead-in video)."""
+    cap = cv2.VideoCapture(src)
+    try:
+        n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        if n > 2:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, n // 2)
+        ok, frame = cap.read()
+        if not ok:
+            return False
+    finally:
+        cap.release()
+    h, w = frame.shape[:2]
+    scale = min(1.0, 480.0 / w)
+    frame = cv2.resize(frame, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
+    os.makedirs(POSTER_DIR, exist_ok=True)
+    tmp = f"{dest}.{threading.get_ident()}.tmp.jpg"  # two requests may race
+    if not cv2.imwrite(tmp, frame, [cv2.IMWRITE_JPEG_QUALITY, 82]):
+        return False
+    os.replace(tmp, dest)
+    return True
+
+
+@app.get("/evidence/{filename}/poster.jpg")
+def get_evidence_poster(filename: str):
+    if not is_evidence_filename(filename):
+        raise HTTPException(status_code=400, detail="Invalid evidence filename.")
+    src, dest = os.path.join(EVIDENCE_DIR, filename), _poster_path(filename)
+    if not os.path.isfile(src):
+        raise HTTPException(status_code=404, detail="Evidence file not found.")
+    if not os.path.isfile(dest) and not _make_poster(src, dest):
+        raise HTTPException(status_code=404, detail="No still available yet.")
+    return FileResponse(dest, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@app.get("/cameras/{camera_id}/frame.jpg")
+def camera_frame(camera_id: str):
+    """The newest frame.  The dashboard polls this instead of /feed: an MJPEG
+    stream holds a connection open, and browsers allow only six per server."""
+    slot = get_camera_or_404(camera_id)
+    jpeg = slot["stream"].get_latest_frame_jpeg() if slot["stream"].is_active() else None
+    if jpeg is None:
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
+    return Response(jpeg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 def _generate_mjpeg(camera_id: str):

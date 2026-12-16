@@ -1,6 +1,6 @@
 # SafeSpace desktop app
 
-A Tauri 2 desktop app that runs the existing SafeSpace backend on the user's own computer and shows a dashboard. **The backend code (`main.py` and the rest) is not changed.** The engine wrapper sets it up the way an installed app needs.
+A Tauri 2 desktop app that runs the existing SafeSpace backend on the user's own computer and shows a dashboard. The backend is the same `main.py` the developers run. The engine wrapper sets it up the way an installed app needs.
 
 This README covers building on Windows. For a Mac, see [README-macOS.md](README-macOS.md).
 
@@ -16,7 +16,7 @@ desktop/
     prepare_models.py      keygen / build (convert + sign) / verify
     models.spec.json       which .pth files become which models, with thresholds
   models/                  output of prepare_models.py (not in git)
-  ui/                      temporary dashboard until the Next.js one is final
+  ui/                      earlier temporary dashboard, no longer loaded
   src-tauri/               the desktop shell (Rust)
 ```
 
@@ -104,30 +104,17 @@ Build on the platform you ship to: neither PyInstaller nor Tauri cross-compiles.
 
 Size: the engine folder is mostly PyTorch. PyPI's torch wheels for Windows and macOS are CPU-only (macOS includes MPS), so those builds stay reasonable. On Linux the default wheel includes CUDA and the engine came out at 5.2 GB in testing. A GPU edition for Windows needs the CUDA wheel from pytorch.org's own package index and will be about 2 GB bigger.
 
-## Switching to the Next.js dashboard
+## The dashboard
 
-When the Next.js frontend is final, the shell can load it instead of `ui/`:
+The shell loads the Next.js app from `frontend/` as a static export (`frontend/out`).
+`npm run dev` and `npm run build` start or build it for you, so run `npm install` in
+`frontend/` once. `frontend/src/lib/api.ts` gets the engine's address and key from the
+shell, and the build leaves any key in `frontend/.env.local` out of the bundle.
 
-1. `frontend/next.config.ts`: add `output: "export"` and `images: { unoptimized: true }`.
-2. Remove or rework `app/tests/[id]`. The test bench is developer-only and a static export cannot serve that dynamic route. Use `tests/view?id=` if you keep it.
-3. `frontend/src/lib/api.ts`: read the URL and key from the shell instead of `NEXT_PUBLIC_*`:
+`ui/` is the earlier temporary dashboard. Nothing loads it any more.
 
-   ```ts
-   let API_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
-   let API_KEY = process.env.NEXT_PUBLIC_SAFESPACE_KEY || "";
-
-   /** Call once before the first request (e.g. in a client gate in layout.tsx). */
-   export async function initDesktopApi(): Promise<void> {
-     const tauri = (window as any).__TAURI__;
-     if (!tauri) return; // plain browser: keep the env values
-     const apply = (i: { url: string; key: string }) => { API_URL = i.url; API_KEY = i.key; };
-     apply(await tauri.core.invoke("engine_info"));
-     tauri.event.listen("engine-status", (e: any) => apply(e.payload)); // port changes after a restart
-   }
-   ```
-
-   Then show "Starting engine..." until `engine_info().state` is `"ready"`.
-4. `src-tauri/tauri.conf.json`: set `"frontendDist": "../../frontend/out"`, and for development add `"devUrl": "http://localhost:3000"` and `"beforeDevCommand": "npm --prefix ../frontend run dev"`. The dev server needs `'unsafe-eval'` in `script-src`, so loosen the CSP in development only.
+Still to check in a built app: the look inside the native window, the alarm sound before
+the first click, and **Save a copy** (some webviews need a download handler).
 
 ## Not done yet
 

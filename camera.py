@@ -417,6 +417,10 @@ class _EvidenceRecorder:
   def finish(self):
     self._finish.set()
 
+  def join(self, timeout: float) -> bool:
+    self._thread.join(timeout)
+    return not self._thread.is_alive()
+
   def _run(self):
     writer = None
     ok = False
@@ -955,7 +959,14 @@ class CameraStream:
       self._recording_path = None
     if rec is not None:
       rec.finish()
+      self._closing_recorder = rec
     return path
+
+  def wait_for_recording(self, timeout: float) -> bool:
+    """Wait until the last stopped recording is a complete file on disk.
+    Needed at shutdown: an MP4 cut off before its index is unplayable."""
+    rec = getattr(self, "_closing_recorder", None)
+    return rec is None or rec.join(timeout)
 
   def get_frame_count(self):
     with self._lock:

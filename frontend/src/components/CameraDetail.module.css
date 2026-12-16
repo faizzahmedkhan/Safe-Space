@@ -1,0 +1,118 @@
+.layout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 4px;
+  padding-right: 20px;
+}
+.view {
+  min-height: 0;
+  overflow: hidden;
+  padding: 16px 20px 20px;
+  container-type: size;
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  height: 38px;
+  margin-bottom: 14px;
+}
+.head h1 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.back {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding-right: 18px;
+  border-right: 1px solid var(--control);
+  font-weight: 600;
+  text-decoration: none;
+}
+.back:hover {
+  text-decoration: underline;
+}
+.picture {
+  /* The frame has the shape of the video, so there are no bars around it. */
+  position: relative;
+  width: min(100%, calc((100cqh - 54px) * 16 / 9));
+  aspect-ratio: 16 / 9;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-panel);
+  background: var(--well);
+  box-shadow: var(--shadow-1);
+  color: #a5b2be;
+}
+.picture[data-tone="alarm"] {
+  border-color: var(--red);
+  box-shadow: 0 0 0 3px var(--red), 0 0 34px var(--red-glow);
+}
+.side {
+  min-height: 0;
+  overflow-y: auto;
+  align-self: start;
+  max-height: calc(100% - 36px);
+  margin: 16px 0 20px;
+}
+.block {
+  padding: 20px 18px;
+}
+.state {
+  font-size: 18px;
+  font-weight: 650;
+}
+.state[data-tone="warn"] {
+  color: var(--amber-text);
+}
+.state[data-tone="alarm"] {
+  color: var(--red-text);
+}
+.help {
+  margin-top: 4px;
+  font-size: 14px;
+}
+.source {
+  margin-top: 4px;
+  color: var(--text-2);
+  font-size: 14px;
+}
+.actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+.rename {
+  margin-top: 16px;
+}
+.block :global(.error) {
+  margin-top: 14px;
+}
+.listHead {
+  padding: 12px 18px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  font-size: 15px;
+}
+.list li + li {
+  border-top: 1px solid var(--line);
+}
+.none {
+  padding: 14px 18px;
+  color: var(--text-2);
+  font-size: 14px;
+}
+.confirm {
+  padding: 18px 22px 20px;
+}
+.confirm .actions {
+  justify-content: flex-end;
+  margin-top: 20px;
+}

@@ -1,36 +1,20 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# SafeSpace customer app
 
-## Getting Started
-
-First, run the development server:
+Next.js, exported as static files so the desktop app can bundle it.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev     # http://localhost:3000, needs the backend running
+npm run build   # writes out/
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- `src/lib/`: engine API, live state (`station.tsx`), alarm sound, dates, navigation
+- `src/components/`: one component and one CSS module per part of the screen
+- `src/app/globals.css`: colours, type and controls
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+**Design rules.** Surfaces are neutral grey so they never tint the video, in three clear
+steps: page, panel, control. Blue means act here or waiting for you. Green, amber and red
+follow safety signs (ISO 3864): all watched, a camera needs help, a possible fight. Normal
+states stay quiet, so a problem stands out. Red fills are only for a fight going on now.
+The font is Public Sans.
+Text says what happened in plain words: no scores, thresholds or model names.

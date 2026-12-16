@@ -1,0 +1,156 @@
+.layout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 4px;
+  padding-right: 20px;
+}
+.wall {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px 20px;
+  container-type: size;
+}
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 38px;
+  margin-bottom: 14px;
+}
+
+.head h1 {
+  flex: none;
+}
+.slow {
+  flex: 1;
+  margin: 0 20px;
+  color: var(--amber-text);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+/* Up to two rows of cameras always fit the window, also while the alarm bar is
+   up; more cameras scroll. The heading row is as wide as the cameras. */
+.inner {
+  --gap: 16px;
+  --caption: 42px;
+  --fit-rows: min(var(--rows), 2);
+  --tile-h: calc((100cqh - 38px - 14px - (var(--fit-rows) - 1) * var(--gap)) / var(--fit-rows) - var(--caption) - 4px);
+  width: min(100%, calc(var(--cols) * var(--tile-h) * 16 / 9 + (var(--cols) - 1) * var(--gap)));
+  min-width: min(100%, 480px);
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  gap: var(--gap);
+}
+.tile {
+  display: block;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-panel);
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  color: inherit;
+  text-decoration: none;
+}
+.tile:hover {
+  border-color: var(--control-hover);
+}
+.tile[data-tone="alarm"] {
+  border-color: var(--red);
+  box-shadow: 0 0 0 3px var(--red), 0 0 34px var(--red-glow);
+}
+.picture {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: var(--well);
+}
+.nopicture {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #a5b2be;
+}
+.caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 42px;
+  padding: 0 14px;
+}
+.name {
+  overflow: hidden;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  color: var(--text-3);
+  font-size: 14px;
+  font-weight: 550;
+}
+.state[data-tone="warn"] {
+  color: var(--amber-text);
+}
+.tile[data-tone="alarm"] .caption {
+  background: var(--red);
+  color: #fff;
+}
+.tile[data-tone="alarm"] .state {
+  color: #fff;
+  font-weight: 700;
+}
+
+.side {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  /* As tall as its content, never taller than the window. */
+  align-self: start;
+  max-height: calc(100% - 36px);
+  margin: 16px 0 20px;
+  overflow: hidden;
+}
+.sideHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 52px;
+  flex: none;
+  padding: 0 18px;
+  font-size: 14px;
+}
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+}
+.list li + li {
+  border-top: 1px solid var(--line);
+}
+.sideEmpty {
+  padding: 16px 18px;
+  border-top: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+.empty {
+  margin: auto;
+  max-width: 460px;
+  padding: 24px 24px 72px;
+}
+.empty p {
+  margin: 8px 0 20px;
+  color: var(--text-2);
+}

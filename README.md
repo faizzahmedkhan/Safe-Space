@@ -2,7 +2,6 @@
 
 SafeSpace watches camera feeds (laptop webcam, phone IP Webcam, or a phone screen),
 looks for fights and bullying, and saves an evidence clip when an incident happens.
-You can also upload a recorded video and get a verdict.
 
 It has two parts that run at the same time:
 
@@ -132,18 +131,20 @@ Then open **http://localhost:3000**.
 Start the backend first. Do not add `--reload` to uvicorn: a reload restarts the AI watcher
 and drops live cameras. If `uvicorn` is not found, the virtual environment is not active.
 
-### Pages in the dashboard
+### What is in the app
 
-- **Home** (`/`): live cameras, alerts and video upload. Pick which model to use and
-  open the live model view to see what the model sees.
-- **Calibration** (`/calibration`): run a video through the model and tune thresholds.
-- **Evaluation** (`/evaluation`): confusion matrix, ROC curve and per-dataset results on
-  the held-out test clips (`evaluation/r8_scores.csv`). Clip thumbnails need
-  `kaggle_pipeline/out/index/thumbs.zip`; it is not in git, so set
-  `SAFESPACE_EVAL_THUMBS=<path to thumbs.zip>` in `.env` if yours is elsewhere. The page
-  works without thumbnails.
-- **Tests** (`/tests`): the test bench. Record a test (a video plus what should happen in
-  it), run it with any model, and keep the result as proof. See [Test bench](#test-bench).
+This branch holds the **customer app**. It has three views and a settings window:
+
+- **Live**: every camera, with its state in words. Add, rename, turn off or remove a camera.
+- **Incidents**: the saved clips. Watch one and mark it **real fight** or **false alarm**.
+- **Activity**: a plain-language log (camera lost, possible fight seen, clip reviewed).
+- **Settings**: alarm sound, dark or light appearance, how long clips are kept.
+
+A possible fight shows a red bar and sounds an alarm until someone acknowledges it.
+
+The developer pages (video upload, calibration, evaluation, test bench, model picker and
+model view) are not in this branch. Use `feature/test-bench` for them. Their backend
+endpoints are still here, but the desktop app switches them off.
 
 ### Troubleshooting
 
@@ -165,18 +166,19 @@ The `.pth` weights are **not** stored in normal git history (`*.pth` is git-igno
 
 ### Model options
 
-The backend loads every model it finds at startup, and the **model picker** in the
-dashboard switches between them. Live cameras use the selected model; uploads and
-calibration can pick one per run.
+The backend loads every model it finds at startup. The customer app always uses the
+default, **new crowd model + relaxed framing**. Developers can switch with
+`POST /models/active`.
 
-| Option in the picker | Weights file | Notes |
+| Option | Weights file | Notes |
 | --- | --- | --- |
 | Current model (v3) | `safespace_bullying_model_v3_weaponized.pth` | Original model. |
 | New crowd model | `safespace_crowd_r3d_20261128.pth` | From the R8 training run (trained with crowd fight footage). |
 | New crowd model + relaxed framing | same file as above | Lets a window alert when only 25% of its frames are well framed. |
 
-A missing file only hides its option (a warning is logged). The model selected at startup
-is the first available one in the table, unless `SAFESPACE_MODEL` points at one of these
+A missing file only hides its option (a warning is logged). The default is set by
+`DEFAULT_MODEL_ID` in `model_registry.py`; if it is missing, the first available one is
+used. This applies unless `SAFESPACE_MODEL` points at one of these
 files. If `SAFESPACE_MODEL` points at any other `.pth` file, it is added as an extra
 "custom" option and selected.
 
@@ -280,10 +282,9 @@ new incidents; they never stop an active recording.
 3. Start the stream server in the app and note the phone's IP address (for example, `192.168.1.5`).
 4. Close any browser tabs already viewing `http://PHONE_IP:8080`, since many phone camera apps only allow one client.
 5. In the SafeSpace dashboard:
-   - Enter the phone **IP address**
-   - Use port `8080` and path `/video` for IP Webcam by default
-   - Optionally enter a **Wi-Fi name** label for display
-   - Click **Connect phone**
+   - Click **Add camera** and choose **On the network**
+   - Give it a name and type the address the phone shows, e.g. `192.168.1.5:8080`
+   - Click **Connect camera**
 
 If the phone connection fails, Windows firewall or phone app access can be the issue. Allow Python/PowerShell or the browser through the firewall, and try again.
 
@@ -297,7 +298,7 @@ Webcam, for example to test with a video playing on the phone. It needs `adb` an
 python screen_bridge.py                       # optional: --crop LEFT,TOP,WIDTH,HEIGHT (percent) --port 8090
 ```
 
-Then add a camera in the dashboard with IP `127.0.0.1`, port `8090`, path `/video`.
+Then add a camera **On the network** with the address `127.0.0.1:8090`.
 Everything on the phone screen is captured, notifications included.
 
 ### Quick test without a phone
@@ -340,7 +341,14 @@ $env:SAFESPACE_MODEL = "safespace_bullying_model_ft_<timestamp>.pth"
 | GET    | `/cameras`                          | All cameras: fps, degraded/frozen/offline, coverage    |
 | POST   | `/cameras/{id}/connect`             | `{ ip, port?, path?, wifi_name? }` (ip validated)      |
 | POST   | `/cameras/{id}/disconnect`          | Stop camera                                            |
-| GET    | `/alerts`                           | Recent alerts (one per incident) + evidence URLs       |
+| PATCH  | `/cameras/{id}`                     | Rename: `{ label }`                                    |
+| POST   | `/cameras/{id}/reconnect`           | Start again with the last settings                     |
+| GET    | `/cameras/{id}/frame.jpg`           | Newest frame (204 when there is none)                  |
+| GET    | `/alerts?limit=`                    | Newest alerts (one per incident), verdict, clip state  |
+| POST   | `/alerts/{clip}/review`             | `{ verdict }`: `confirmed`, `false_alarm` or `null`    |
+| GET    | `/activity?limit=&before=`          | Customer activity log, newest first                    |
+| GET    | `/storage`                          | Clip count, disk use and retention limits              |
+| GET    | `/evidence/{filename}/poster.jpg`   | Still image for a clip                                 |
 | GET    | `/logs`                             | System event log                                       |
 | GET    | `/cameras/{id}/feed`                | Live MJPEG stream                                      |
 | GET    | `/evidence/{filename}`              | Play/download an evidence MP4                          |

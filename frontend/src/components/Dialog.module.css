@@ -1,0 +1,24 @@
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 14px 14px 22px;
+  border-bottom: 1px solid var(--line);
+}
+.head h2 {
+  font-size: 18px;
+}
+.head button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: none;
+  color: var(--text-2);
+}
+.head button:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}

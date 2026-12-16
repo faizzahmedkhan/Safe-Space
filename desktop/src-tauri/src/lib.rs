@@ -56,13 +56,12 @@ fn watch_alerts(app: AppHandle, engine: Arc<Engine>) {
             if let Some(prev) = seen {
                 if total > prev {
                     let newest = &json["recent"][0];
-                    let camera = newest["camera_id"].as_str().unwrap_or("a camera");
-                    let confidence = newest["confidence"].as_f64().unwrap_or(0.0);
+                    let camera = newest["camera_label"].as_str().unwrap_or("a camera");
                     let _ = app
                         .notification()
                         .builder()
-                        .title(format!("Possible incident on {camera}"))
-                        .body(format!("Confidence {confidence:.0}%. Open SafeSpace to review the clip."))
+                        .title(format!("Possible fight on {camera}"))
+                        .body("Open SafeSpace to watch it live.")
                         .show();
                 }
             }

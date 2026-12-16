@@ -1,0 +1,69 @@
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.page {
+  width: min(100%, 860px);
+  margin: 0 auto;
+  padding: 16px 24px 40px;
+}
+.head h1 {
+  padding-bottom: 9px;
+}
+.head :global(.tabs) button {
+  margin-bottom: -1px;
+}
+.head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  height: 44px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--edge);
+}
+.day {
+  margin-bottom: 22px;
+}
+.day h2 {
+  margin-bottom: 10px;
+  color: var(--text-2);
+  font-size: 14px;
+}
+.day li {
+  display: grid;
+  grid-template-columns: 76px 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  min-height: 46px;
+  padding: 8px 18px;
+}
+.day li + li {
+  border-top: 1px solid var(--line);
+}
+.day time {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.day svg {
+  color: var(--text-3);
+}
+/* Red on the mark only: these are over. Full red is for a fight going on now. */
+.day svg[data-tone="alarm"] {
+  color: var(--red-text);
+}
+.day span[data-tone="alarm"] {
+  font-weight: 650;
+}
+.outcome {
+  margin-left: 12px;
+  color: var(--text-3);
+  font-weight: 450;
+}
+.day [data-tone="warn"] {
+  color: var(--amber-text);
+  font-weight: 550;
+}
+.none {
+  color: var(--text-2);
+}

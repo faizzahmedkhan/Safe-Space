@@ -1,0 +1,64 @@
+.stack {
+  flex: none;
+  margin: 14px 20px 0;
+  overflow: hidden;
+  border-radius: var(--r-panel);
+  background: var(--red);
+  box-shadow: 0 8px 30px -8px var(--red-glow);
+  color: #fff;
+}
+.row,
+.more {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px 12px 20px;
+}
+.row + .row,
+.more {
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+}
+.more {
+  justify-content: space-between;
+  font-weight: 600;
+}
+.what {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  margin-right: auto;
+}
+.what strong {
+  font-size: 18px;
+  font-weight: 700;
+}
+.primary,
+.ack {
+  min-height: 38px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: var(--r-control);
+  font-weight: 650;
+}
+.primary {
+  background: #fff;
+  color: #9c1c2a;
+}
+.primary:hover:not(:disabled) {
+  background: #fbe9e7;
+}
+.primary:disabled {
+  opacity: 0.75;
+}
+.ack {
+  border-color: rgba(255, 255, 255, 0.45);
+  background: transparent;
+  color: #fff;
+}
+.ack:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+.stack :focus-visible {
+  outline-color: #fff;
+}

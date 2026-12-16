@@ -1,0 +1,135 @@
+.layout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 392px minmax(0, 1fr);
+  gap: 4px;
+  padding-left: 20px;
+}
+.browse {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin: 16px 0 20px;
+  overflow: hidden;
+}
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 62px;
+  flex: none;
+  padding: 0 18px;
+}
+.head select {
+  min-width: 0;
+  max-width: 190px;
+  font-size: 14px;
+}
+.filters {
+  flex: none;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--line);
+}
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.day {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 7px 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--strip);
+  color: var(--text-2);
+  font-weight: 600;
+  font-size: 13px;
+}
+.list li {
+  border-bottom: 1px solid var(--line);
+}
+.none {
+  padding: 18px;
+  color: var(--text-2);
+}
+
+.detail {
+  min-height: 0;
+  overflow-y: auto;
+  container-type: size;
+}
+.pickOne {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+}
+.incident {
+  /* Player, title and the question always fit the window together. */
+  width: min(100%, max(520px, calc((100cqh - 200px) * 16 / 9 + 48px)));
+  margin: 0 auto;
+  padding: 16px 24px 20px;
+}
+.title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+.title p {
+  color: var(--text-2);
+}
+.player {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--well);
+  color: #a5b2be;
+}
+.player p {
+  padding: 24px;
+}
+.player video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+.review {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  padding: 16px 18px;
+}
+.review strong {
+  display: block;
+  font-size: 18px;
+  font-weight: 650;
+}
+.review p span {
+  color: var(--text-2);
+}
+.review[data-verdict="confirmed"] strong {
+  color: var(--red-text);
+}
+.actions {
+  display: flex;
+  gap: 10px;
+}
+.actions :global(.btn) {
+  min-width: 148px;
+  min-height: 46px;
+}
+.review :global(.error) {
+  flex-basis: 100%;
+}
+.clip {
+  overflow: hidden;
+}
